@@ -1,0 +1,11 @@
+{
+  "aciklama": "baskiZorlugu: 1 (kolay) – 5 (zor). Tipik FDM baskı değerleri (yaklaşık; %100 dolgu, 0.2 mm katman). XY: katman düzleminde, Z: katmanlar arası. Kendi filamentinizin veri sayfasıyla güncelleyebilirsiniz.",
+  "malzemeler": [
+    { "ad": "PLA",   "cekmeXY_MPa": 50, "cekmeZ_MPa": 28, "elastisite_MPa": 3200, "uzamaXY_yuzde": 4,  "uzamaZ_yuzde": 1.5, "isiDayanimi_C": 55,  "yogunluk_gcm3": 1.24, "baskiZorlugu": 1, "not": "Sert, kolay basılır; sıcakta (araç, şarj) yumuşar. Sünek değil, klipste kırılır." },
+    { "ad": "PLA+",  "cekmeXY_MPa": 54, "cekmeZ_MPa": 32, "elastisite_MPa": 2900, "uzamaXY_yuzde": 8,  "uzamaZ_yuzde": 2.5, "isiDayanimi_C": 58,  "yogunluk_gcm3": 1.23, "baskiZorlugu": 1, "not": "PLA'dan daha tok; ısı dayanımı yine düşük." },
+    { "ad": "PETG",  "cekmeXY_MPa": 48, "cekmeZ_MPa": 30, "elastisite_MPa": 2000, "uzamaXY_yuzde": 12, "uzamaZ_yuzde": 4,   "isiDayanimi_C": 70,  "yogunluk_gcm3": 1.27, "baskiZorlugu": 2, "not": "Tok, katman bağı iyi, klips ve kutular için güvenli seçim." },
+    { "ad": "ABS",   "cekmeXY_MPa": 38, "cekmeZ_MPa": 17, "elastisite_MPa": 2100, "uzamaXY_yuzde": 8,  "uzamaZ_yuzde": 2,   "isiDayanimi_C": 95,  "yogunluk_gcm3": 1.04, "baskiZorlugu": 4, "not": "Isıya dayanıklı; kapalı kabin ister, katman bağı zayıf olabilir." },
+    { "ad": "ASA",   "cekmeXY_MPa": 42, "cekmeZ_MPa": 20, "elastisite_MPa": 2000, "uzamaXY_yuzde": 10, "uzamaZ_yuzde": 2.5, "isiDayanimi_C": 95,  "yogunluk_gcm3": 1.07, "baskiZorlugu": 3, "not": "ABS gibi, UV dayanımlı; dış mekan ve atölye için iyi." },
+    { "ad": "PA-CF", "cekmeXY_MPa": 85, "cekmeZ_MPa": 35, "elastisite_MPa": 6000, "uzamaXY_yuzde": 3,  "uzamaZ_yuzde": 1.2, "isiDayanimi_C": 150, "yogunluk_gcm3": 1.15, "baskiZorlugu": 5, "not": "Çok rijit ve dayanıklı; kurutma, sertleştirilmiş nozul ister; anizotropisi yüksek." }
+  ]
+}

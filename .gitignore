@@ -1,0 +1,7 @@
+# Derleme çıktıları
+*.exe
+*.exe~
+*.prof
+
+# cmd/ornekuret ile yeniden üretilen örnek modeller
+ornekler/

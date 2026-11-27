@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FDM Dayanım Analizörü</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/" } }
+  </script>
+</head>
+<body class="modelsiz">
+
+<!-- Simge Seti Başla -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-ac" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-geri" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-indir" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></symbol>
+    <symbol id="i-asagi" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-sihir" viewBox="0 0 24 24"><path d="m14 4 6 6L8 22l-6-6z"/><path d="M11 7l6 6M5 3v3M3.5 4.5h3M19 15v3M17.5 16.5h3"/></symbol>
+    <symbol id="i-goz" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-goz-kapali" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-hedef" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-tabla" viewBox="0 0 24 24"><path d="M12 3v10m0 0-3.5-3.5M12 13l3.5-3.5"/><path d="M3 17h18M5 21h14"/></symbol>
+    <symbol id="i-pusula" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+    <symbol id="i-catlak" viewBox="0 0 24 24"><path d="M13 2 9 10l5 2-4 10"/><path d="M4 6h3M17 18h3"/></symbol>
+    <symbol id="i-kuvvet" viewBox="0 0 24 24"><path d="M12 3v13m0 0-5-5m5 5 5-5"/><path d="M4 21h16"/></symbol>
+    <symbol id="i-dusme" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="8" rx="1.5"/><path d="M12 14v4M9 16l3 3 3-3M4 22h16"/></symbol>
+    <symbol id="i-kalin" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><path d="M12 9v6m0-6-2 2m2-2 2 2m-2 4-2-2m2 2 2-2"/></symbol>
+    <symbol id="i-kaburga" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M4 12l8 8"/><path d="M4 8l12 12"/></symbol>
+    <symbol id="i-kamera" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-kup" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+    <symbol id="i-kupler" viewBox="0 0 24 24"><path d="m7 3 5 3v6l-5 3-5-3V6z"/><path d="m17 9 5 3v6l-5 3-5-3v-6z"/></symbol>
+    <symbol id="i-analiz" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-kalkan" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-yazici" viewBox="0 0 24 24"><path d="M4 20h16M6 16h12M8 12h8M10 8h4"/><path d="M12 4v1"/></symbol>
+    <symbol id="i-anahtar" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9 9a2.1 2.1 0 0 1-3-3l9-9"/><path d="M14.7 6.3 17 4l3 3-2.3 2.3"/></symbol>
+    <symbol id="i-kose" viewBox="0 0 24 24"><path d="M4 20V4h16"/><path d="M4 4l6 6" stroke-dasharray="2 2"/></symbol>
+    <symbol id="i-tel" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 16 9M20 7.5l-16 9M12 3v18"/></symbol>
+    <symbol id="i-izgara" viewBox="0 0 24 24"><path d="M3 15 9 9h12l-6 6z"/><path d="M6 12h12M12 9l-3 6"/></symbol>
+    <symbol id="i-rapor" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-dondur" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></symbol>
+    <symbol id="i-arti" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-carpi" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-yalniz" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  </defs>
+</svg>
+<!-- Simge Seti Bitir -->
+
+<!-- Üst Çubuk Başla -->
+<header class="ust">
+  <div class="marka">
+    <span class="marka-simge"><svg class="ik"><use href="#i-kalkan"/></svg></span>
+    <span>FDM Dayanım Analizörü</span>
+  </div>
+  <div class="ayrac"></div>
+  <div class="dosya">
+    <span class="dosya-adi" id="dosyaAdi">Model açılmadı</span>
+    <span class="rozet notr" id="dosyaBicim" hidden></span>
+  </div>
+  <div class="bosluk"></div>
+
+  <button class="dugme hayalet simgeli" id="geriAl" disabled title="Son düzenlemeyi geri al (Ctrl+Z)">
+    <svg class="ik"><use href="#i-geri"/></svg>Geri al
+  </button>
+
+  <div class="acilir" id="disaAktarKap">
+    <button class="dugme simgeli" id="disaAktar" disabled aria-haspopup="menu">
+      <svg class="ik"><use href="#i-indir"/></svg>Dışa aktar<svg class="ik kucuk-ik"><use href="#i-asagi"/></svg>
+    </button>
+    <div class="menu acilir-menu" id="disaAktarMenu" role="menu" hidden>
+      <button role="menuitem" id="stlIndir"><svg class="ik"><use href="#i-kup"/></svg><span>STL — baskı yönünde<small>Tablaya oturtulmuş, dilimleyiciye hazır</small></span></button>
+      <button role="menuitem" id="stlIndirHam"><svg class="ik"><use href="#i-kup"/></svg><span>STL — özgün yön<small>Düzenlemeler dahil, döndürülmeden</small></span></button>
+      <div class="menu-ayrac"></div>
+      <button role="menuitem" id="raporIndir"><svg class="ik"><use href="#i-rapor"/></svg><span>Analiz raporu (HTML/PDF)<small>Kalınlık, köşe, yük, yön ve öneriler</small></span></button>
+    </div>
+  </div>
+
+  <label class="dugme simgeli" title="Model aç (Ctrl+O)">
+    <input type="file" id="dosyaGirdi" accept=".stl,.3mf,.gcode,.gco" hidden>
+    <svg class="ik"><use href="#i-ac"/></svg>Aç
+  </label>
+  <button class="dugme birincil simgeli" id="otomatikAc" disabled title="Kalınlaştırma, takviye ve yön önerisini birlikte uygula">
+    <svg class="ik"><use href="#i-sihir"/></svg>En sağlam hale getir
+  </button>
+</header>
+<!-- Üst Çubuk Bitir -->
+
+<main class="duzen">
+
+  <!-- Sol Panel: Nesneler Başla -->
+  <aside class="sol">
+    <div class="panel-baslik">
+      <span>Nesneler</span>
+      <span class="sayac" id="parcaBaslik"></span>
+    </div>
+    <ol class="agac" id="parcaListe">
+      <li class="agac-bos">Model yok</li>
+    </ol>
+
+    <div class="panel-baslik ust-cizgi"><span>Model bilgisi</span></div>
+    <div class="sol-icerik">
+      <p class="soluk" id="modelBos">Bir dosya açtığınızda boyut, hacim ve mesh sağlığı burada görünür.</p>
+      <dl class="ozellik" id="modelBilgi" hidden></dl>
+      <ul class="uyarilar" id="modelUyari"></ul>
+    </div>
+  </aside>
+  <!-- Sol Panel: Nesneler Bitir -->
+
+  <!-- 3D Görüntüleyici Başla -->
+  <section class="sahne" id="sahne">
+    <canvas id="tuval"></canvas>
+
+    <!-- Görünüm Araç Çubuğu Başla -->
+    <div class="arac-cubugu" id="aracCubugu">
+      <div class="bolumlu" role="radiogroup" id="renkModu" aria-label="Renklendirme">
+        <button data-mod="duz" title="Düz renk (1)">Düz</button>
+        <button data-mod="kalinlik" class="secili" title="Duvar kalınlığı ısı haritası (2)">Kalınlık</button>
+        <button data-mod="sarkma" title="Destek gereken yüzeyler (3)">Sarkma</button>
+      </div>
+      <div class="arac-ayrac"></div>
+      <label class="arac-dugme" title="Keskin iç köşe çizgileri"><input type="checkbox" id="koseGoster" checked hidden><svg class="ik"><use href="#i-kose"/></svg></label>
+      <label class="arac-dugme" title="Tel kafes"><input type="checkbox" id="telKafes" hidden><svg class="ik"><use href="#i-tel"/></svg></label>
+      <label class="arac-dugme" title="Baskı tablası"><input type="checkbox" id="tablaGoster" checked hidden><svg class="ik"><use href="#i-izgara"/></svg></label>
+      <div class="arac-ayrac"></div>
+      <div class="bolumlu kucuk-bolumlu" id="kameraGorunum" aria-label="Kamera">
+        <button data-gorunum="izo" title="İzometrik (0)">İzo</button>
+        <button data-gorunum="ust" title="Üstten">Üst</button>
+        <button data-gorunum="on" title="Önden">Ön</button>
+        <button data-gorunum="sag" title="Sağdan">Sağ</button>
+      </div>
+      <button class="arac-dugme" id="kameraSifirla" title="Kamerayı sıfırla (Home)"><svg class="ik"><use href="#i-hedef"/></svg></button>
+    </div>
+    <!-- Görünüm Araç Çubuğu Bitir -->
+
+    <!-- Lejant Başla -->
+    <div class="lejant" id="lejant" hidden>
+      <div class="lejant-baslik">Duvar kalınlığı</div>
+      <div class="lejant-serit"></div>
+      <div class="lejant-etiket" id="lejantEtiket"></div>
+      <div class="lejant-gri"><i></i> ölçülemedi</div>
+    </div>
+    <!-- Lejant Bitir -->
+
+    <!-- Boş Sahne Başla -->
+    <div class="bos-sahne" id="bosSahne">
+      <div class="bos-kutu">
+        <svg class="ik buyuk-ik"><use href="#i-kupler"/></svg>
+        <h1>Bir model açın</h1>
+        <p>STL, 3MF ya da G-code dosyasını buraya sürükleyin.</p>
+        <label class="dugme birincil simgeli">
+          <input type="file" id="dosyaGirdi2" accept=".stl,.3mf,.gcode,.gco" hidden>
+          <svg class="ik"><use href="#i-ac"/></svg>Dosya seç
+        </label>
+        <ul class="bos-liste">
+          <li><b>3MF</b> dilimleyici projesi: plakadaki tüm nesneler ve baskı ayarları okunur</li>
+          <li><b>G-code</b> basılan hacim yeniden kurulur, profil denetlenir</li>
+          <li>Modelde <b>sağ tık</b>: o noktaya özel işlemler</li>
+        </ul>
+      </div>
+    </div>
+    <!-- Boş Sahne Bitir -->
+
+    <div class="secim-cubugu" id="secimCubugu" hidden>
+      <span class="nabiz"></span>
+      <span id="secimMetin"></span>
+      <button class="dugme kucuk" id="secimAtla" hidden>Kök yok</button>
+      <button class="dugme kucuk hayalet" id="secimIptal">İptal <kbd>Esc</kbd></button>
+    </div>
+    <div class="ipucu-kutu" id="ipucuKutu" hidden></div>
+    <div class="surukle" id="surukle" hidden><div>Dosyayı bırakın</div></div>
+    <div class="yukleniyor" id="yukleniyor" hidden>
+      <div class="yukleniyor-kutu">
+        <div class="yukleniyor-metin"><span class="donen"></span><span id="yukMetin">Yükleniyor…</span></div>
+        <div class="ilerleme-cubuk"><span id="yukCubuk"></span></div>
+      </div>
+    </div>
+    <div class="bildirimler" id="bildirimler" aria-live="polite"></div>
+  </section>
+  <!-- 3D Görüntüleyici Bitir -->
+
+  <!-- Sağ Panel: Denetçi Başla -->
+  <aside class="sag">
+    <nav class="sekmeler" role="tablist" id="sekmeler">
+      <button role="tab" data-sekme="analiz" class="secili"><svg class="ik"><use href="#i-analiz"/></svg>Analiz<span class="sekme-rozet" id="rozetAnaliz" hidden></span></button>
+      <button role="tab" data-sekme="dayanim"><svg class="ik"><use href="#i-kalkan"/></svg>Dayanım<span class="sekme-rozet" id="rozetDayanim" hidden></span></button>
+      <button role="tab" data-sekme="baski"><svg class="ik"><use href="#i-yazici"/></svg>Baskı<span class="sekme-rozet" id="rozetBaski" hidden></span></button>
+      <button role="tab" data-sekme="duzenle"><svg class="ik"><use href="#i-anahtar"/></svg>Düzenle</button>
+    </nav>
+    <div class="sag-bos">Önce bir model açın. Analizler model açılınca kendiliğinden başlar.</div>
+
+    <!-- Analiz Sekmesi Başla -->
+    <div class="sekme-icerik" data-sekme="analiz">
+
+      <details class="bolum" open>
+        <summary><span>Duvar kalınlığı</span><span class="bolum-ozet" id="ozetKalinlik"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Her yüzeyden içe ışın atılarak ölçülür. Eşiğin altı kırmızı görünür.</p>
+          <div class="alan">
+            <label for="esikSayi">Asgari duvar</label>
+            <div class="kaydirici">
+              <input type="range" id="esikAralik" min="0.4" max="6" step="0.1" value="1.6">
+              <div class="sayi-girdi"><input type="number" id="esikSayi" min="0.1" max="50" step="0.1" value="1.6"><span>mm</span></div>
+            </div>
+            <small>0,4 mm nozulda 4 çevre ≈ 1,6–1,8 mm</small>
+          </div>
+          <div class="ilerleme" id="kalinlikIlerleme" hidden>
+            <div class="ilerleme-cubuk"><span id="kalinlikCubuk"></span></div>
+            <div class="ilerleme-metin" id="kalinlikMetin"></div>
+          </div>
+          <dl class="ozellik" id="kalinlikOzet" hidden></dl>
+          <div class="liste-baslik" id="inceBaslik" hidden>İnce bölgeler</div>
+          <ol class="liste" id="inceListe"></ol>
+          <div class="bolum-alt">
+            <button class="dugme kucuk hayalet simgeli" id="kalinlikDugme" disabled><svg class="ik"><use href="#i-dondur"/></svg>Yeniden ölç</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="bolum" open>
+        <summary><span>Keskin iç köşeler</span><span class="bolum-ozet" id="ozetKose"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Yuvarlatılmamış iç köşeler çatlağın başladığı yerlerdir. Açı hava tarafından ölçülür; 90° dik köşedir.</p>
+          <div class="alan">
+            <label for="aciSayi">Köşe açısı ≤</label>
+            <div class="kaydirici">
+              <input type="range" id="aciAralik" min="45" max="175" step="1" value="150">
+              <div class="sayi-girdi"><input type="number" id="aciSayi" min="1" max="179" step="1" value="150"><span>°</span></div>
+            </div>
+          </div>
+          <dl class="ozellik" id="koseOzet" hidden></dl>
+          <ol class="liste" id="koseListe"></ol>
+        </div>
+      </details>
+
+    </div>
+    <!-- Analiz Sekmesi Bitir -->
+
+    <!-- Dayanım Sekmesi Başla -->
+    <div class="sekme-icerik" data-sekme="dayanim" hidden>
+
+      <details class="bolum" open>
+        <summary><span>Malzeme ve ortam</span><span class="bolum-ozet" id="ozetMalzeme"></span></summary>
+        <div class="bolum-govde">
+          <div class="satir-alan">
+            <label for="malzemeSec">Malzeme</label>
+            <div class="birlesik">
+              <select id="malzemeSec"></select>
+              <button class="dugme kucuk" id="malzemeDuzenle" title="Malzeme tablosunu düzenle">Tablo…</button>
+            </div>
+          </div>
+          <div class="satir-alan">
+            <label for="kullanimIsi">Kullanım ısısı</label>
+            <div class="sayi-girdi"><input type="number" id="kullanimIsi" min="0" max="200" step="5" value="50"><span>°C</span></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="bolum" open>
+        <summary><span>Kırılma ve yükler</span><span class="bolum-ozet" id="ozetYuk"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Parçanın gerçekte kırıldığı yeri işaretleyin: yön önerisi ve düşme testi bu noktayı en önemli kriter sayar. Modelde sağ tıklayarak da eklenebilir.</p>
+          <div class="dugme-satir">
+            <button class="dugme simgeli tehlike-dolu" id="kirikIsaretle" disabled><svg class="ik"><use href="#i-catlak"/></svg>Kırılma yeri</button>
+            <button class="dugme simgeli" id="yukEkle" disabled><svg class="ik"><use href="#i-kuvvet"/></svg>Yük ekle</button>
+          </div>
+          <div id="yukListe" class="yuk-liste"></div>
+          <div id="yukSonuc"></div>
+          <p class="dipnot">Konsol kiriş modeli ve tipik malzeme değerleriyle yaklaşık tahmin. Tam FEA değildir.</p>
+        </div>
+      </details>
+
+      <details class="bolum" open>
+        <summary><span>Düşme testi</span><span class="bolum-ozet" id="ozetDusme"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Parçanın kütlesi baskı ayarlarından hesaplanır. İçine konacak hücre ya da elektronik ağırlığını ek kütle olarak girin.</p>
+          <div class="ikili-alan">
+            <div class="alan">
+              <label for="dusmeYukseklik">Yükseklik</label>
+              <div class="sayi-girdi"><input type="number" id="dusmeYukseklik" min="5" max="500" step="5" value="100"><span>cm</span></div>
+            </div>
+            <div class="alan">
+              <label for="ekKutle">Ek kütle</label>
+              <div class="sayi-girdi"><input type="number" id="ekKutle" min="0" max="10000" step="10" value="0"><span>g</span></div>
+            </div>
+          </div>
+          <div class="alan">
+            <label for="temasZemin">Zemin</label>
+            <select id="temasZemin">
+              <option value="4000">Beton / fayans</option>
+              <option value="2000" selected>Sert zemin (varsayılan)</option>
+              <option value="600">Ahşap parke</option>
+              <option value="250">Halı</option>
+              <option value="0">Özel rijitlik…</option>
+            </select>
+            <div class="sayi-girdi" id="temasOzel" hidden><input type="number" id="temasK" min="100" max="100000" step="100" value="2000"><span>N/mm</span></div>
+            <small>Ör. 10 × 18650 hücre ≈ 480 g ek kütle</small>
+          </div>
+          <div class="bolum-alt">
+            <button class="dugme birincil simgeli" id="dusmeHesapla" disabled><svg class="ik"><use href="#i-dusme"/></svg>Düşmeyi simüle et</button>
+          </div>
+          <div id="dusmeSonuc"></div>
+        </div>
+      </details>
+
+    </div>
+    <!-- Dayanım Sekmesi Bitir -->
+
+    <!-- Baskı Sekmesi Başla -->
+    <div class="sekme-icerik" data-sekme="baski" hidden>
+
+      <details class="bolum" open id="kartYon">
+        <summary><span>Baskı yönü</span><span class="bolum-ozet mono" id="yonMetin">+Z</span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Kırılma/yük ekseni, iç köşe, ince duvar, destek ve tabla temasına göre 200+ aday yön puanlanır. Parça seçiliyse yalnız ona uygulanır.</p>
+          <button class="dugme birincil simgeli tam" id="yonOner" disabled><svg class="ik"><use href="#i-pusula"/></svg>Otomatik yön öner</button>
+          <div class="dugme-izgara">
+            <button class="dugme kucuk" data-dondur="x">X 90°</button>
+            <button class="dugme kucuk" data-dondur="y">Y 90°</button>
+            <button class="dugme kucuk" id="tablayaYatir" title="Tıkladığınız yüzey tablaya oturur">Yüzeyi yatır</button>
+            <button class="dugme kucuk hayalet" id="yonSifirla">Sıfırla</button>
+          </div>
+          <div class="liste-baslik" id="yonBaslik" hidden>Aday yönler</div>
+          <ol class="liste" id="yonListe"></ol>
+        </div>
+      </details>
+
+      <details class="bolum" open id="kartProfil" hidden>
+        <summary><span>Dilimleyici profili</span><span class="bolum-ozet" id="ozetProfil"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama" id="profilKaynak"></p>
+          <div id="profilSonuc"></div>
+        </div>
+      </details>
+
+    </div>
+    <!-- Baskı Sekmesi Bitir -->
+
+    <!-- Düzenle Sekmesi Başla -->
+    <div class="sekme-icerik" data-sekme="duzenle" hidden>
+
+      <details class="bolum" open>
+        <summary><span>İnce duvarı kalınlaştır</span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Yüzey normal yönünde itilir. Dış ölçü korunursa malzeme içe eklenir; geçme yuvalarını kontrol edin.</p>
+          <div class="satir-alan">
+            <label for="hedefKalinlik">Hedef kalınlık</label>
+            <div class="sayi-girdi"><input type="number" id="hedefKalinlik" min="0.4" max="10" step="0.1" value="1.6"><span>mm</span></div>
+          </div>
+          <label class="anahtar-satir"><input type="checkbox" id="disKoru" checked><span class="anahtar"></span>Dış ölçüyü koru</label>
+          <div class="dugme-satir">
+            <button class="dugme" id="kalinlastirSecili" disabled>Seçili bölge</button>
+            <button class="dugme" id="kalinlastirTumu" disabled>Tüm ince bölgeler</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="bolum" open>
+        <summary><span>İç köşeye takviye kaburgası</span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Köşeye gömülü üçgen prizma eklenir; dilimleyici gövdeyle birleştirir. Dış ölçü değişmez.</p>
+          <div class="satir-alan">
+            <label for="takviyeBoyut">Bacak boyu</label>
+            <div class="sayi-girdi"><input type="number" id="takviyeBoyut" min="0.5" max="20" step="0.5" value="2.5"><span>mm</span></div>
+          </div>
+          <div class="dugme-satir">
+            <button class="dugme" id="takviyeSecili" disabled>Seçili köşe</button>
+            <button class="dugme" id="takviyeTumu" disabled>Tüm köşeler</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="bolum" open>
+        <summary><span>Geçmiş</span><span class="bolum-ozet" id="ozetGecmis"></span></summary>
+        <div class="bolum-govde">
+          <p class="soluk" id="gecmisBaslik">Henüz düzenleme yapılmadı.</p>
+          <ol class="gecmis" id="gecmisListe"></ol>
+        </div>
+      </details>
+
+    </div>
+    <!-- Düzenle Sekmesi Bitir -->
+  </aside>
+  <!-- Sağ Panel: Denetçi Bitir -->
+
+</main>
+
+<!-- Durum Çubuğu Başla -->
+<footer class="durum-cubugu">
+  <span class="sb-oge" id="sbDurum"><i class="nokta"></i><span id="sbDurumMetin">Hazır</span></span>
+  <span class="sb-oge" id="sbModel"></span>
+  <span class="sb-oge" id="sbSecim"></span>
+  <span class="bosluk"></span>
+  <span class="sb-oge soluk">Sol: döndür · Orta/sağ sürükle: kaydır · Sağ tık: işlemler</span>
+  <span class="sb-oge mono">mm</span>
+</footer>
+<!-- Durum Çubuğu Bitir -->
+
+<!-- Bağlam Menüsü Başla -->
+<div class="menu baglam-menu" id="baglamMenu" role="menu" hidden></div>
+<!-- Bağlam Menüsü Bitir -->
+
+<!-- Otomatik İyileştirme Penceresi Başla -->
+<div class="pencere-arka" id="otomatikPencere" hidden>
+  <div class="pencere" role="dialog" aria-labelledby="otoBaslik">
+    <div class="pencere-ust">
+      <h2 id="otoBaslik">En sağlam hale getir</h2>
+      <p>Seçili adımlar sırayla uygulanır ve yeni bir model sürümü oluşur. Geri al ile dönebilirsiniz.</p>
+    </div>
+    <div id="otoSecenek" class="pencere-govde">
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoKalinlastir" checked><span class="anahtar"></span>İnce bölgeleri hedef kalınlığa getir</label>
+        <div class="secenek-alt">
+          <div class="sayi-girdi dar"><input type="number" id="otoHedef" min="0.4" max="10" step="0.1" value="1.6"><span>mm</span></div>
+          <label class="onay"><input type="checkbox" id="otoKoru" checked> Dış ölçüyü koru</label>
+        </div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoTakviye" checked><span class="anahtar"></span>Keskin iç köşelere takviye kaburgası</label>
+        <div class="secenek-alt">
+          <span class="soluk">Bacak boyu</span>
+          <div class="sayi-girdi dar"><input type="number" id="otoBoyut" min="0.5" max="20" step="0.5" value="2.5"><span>mm</span></div>
+        </div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoYon" checked><span class="anahtar"></span>En iyi baskı yönünü seç</label>
+        <div class="secenek-alt soluk">İşaretlenen kırılma ve yükler dahil edilir.</div>
+      </div>
+      <p class="dipnot">Malzeme ve dilimleyici ayarı önerisi her durumda hazırlanır.</p>
+    </div>
+    <div id="otoSonuc" class="pencere-govde" hidden></div>
+    <div class="pencere-alt">
+      <button class="dugme hayalet" id="otoKapat">Kapat</button>
+      <button class="dugme birincil" id="otoUygula">Uygula</button>
+    </div>
+  </div>
+</div>
+<!-- Otomatik İyileştirme Penceresi Bitir -->
+
+<!-- Malzeme Tablosu Penceresi Başla -->
+<div class="pencere-arka" id="malzemePencere" hidden>
+  <div class="pencere genis" role="dialog" aria-labelledby="mzBaslik">
+    <div class="pencere-ust">
+      <h2 id="mzBaslik">Malzeme tablosu</h2>
+      <p id="mzDosya"></p>
+    </div>
+    <div class="pencere-govde">
+      <div class="tablo-kap"><table class="mz-tablo" id="mzTablo"></table></div>
+      <button class="dugme kucuk simgeli" id="mzSatirEkle"><svg class="ik"><use href="#i-arti"/></svg>Malzeme ekle</button>
+    </div>
+    <div class="pencere-alt">
+      <button class="dugme hayalet" id="mzKapat">Vazgeç</button>
+      <button class="dugme birincil" id="mzKaydet">Kaydet</button>
+    </div>
+  </div>
+</div>
+<!-- Malzeme Tablosu Penceresi Bitir -->
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
