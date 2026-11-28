@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,6 +101,7 @@ func (s *sunucu) yonlendirici() http.Handler {
 	mux.HandleFunc("POST /api/model/{id}/stl", s.stlYerlesimli)
 	mux.HandleFunc("GET /api/model/{id}/profil", s.profil)
 	mux.HandleFunc("POST /api/model/{id}/3mf", s.projeIndir)
+	mux.HandleFunc("POST /api/model/{id}/proje-kaydet", s.projeKaydet)
 	mux.HandleFunc("POST /api/model/{id}/zayif", s.zayifBul)
 	mux.HandleFunc("POST /api/model/{id}/dusme-sim", s.dusmeSim)
 	mux.HandleFunc("POST /api/model/{id}/dusme", s.dusme)
@@ -156,6 +158,25 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ad := r.URL.Query().Get("ad")
+	// Uygulamanın kendi proje dosyası: düzenlenmiş geometri + oturum
+	if projeDosyasiMi(veri) {
+		m, ayarlar, proje, oturum, pad, err := projeAc(veri)
+		if err != nil {
+			hataYaz(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if pad == "" {
+			pad = strings.TrimSuffix(ad, ".fdmproje")
+		}
+		md := s.ekle(pad+".fdmproje", stl.Ikili, m)
+		md.ayarlar, md.proje, md.kaynak = ayarlar, proje, "model"
+		log.Printf("proje açıldı: %q %d üçgen, %d gövde, %v", md.ad, m.Topo.UcgenSayisi, len(m.Parcalar), time.Since(bas))
+		oz := ozet(md)
+		oz["oturum"] = oturum
+		oz["sureMs"] = time.Since(bas).Milliseconds()
+		jsonYaz(w, http.StatusOK, oz)
+		return
+	}
 	var (
 		ucgenler []stl.Ucgen
 		bicim    stl.Bicim

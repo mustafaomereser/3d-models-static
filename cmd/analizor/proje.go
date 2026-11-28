@@ -85,6 +85,13 @@ type projeIstek struct {
 		Indeks   int             `json:"indeks"`
 		M        [16]float64     `json:"m"`
 		Bolgeler [][2][3]float64 `json:"bolgeler"` // kritik bölge kutuları (tabla koordinatı, min/maks)
+		// Aynı nesnenin diğer parçaları: birleştirilen gövdeler, kesiciler, ayar kutuları
+		Ekler []struct {
+			Indeks int               `json:"indeks"`
+			M      [16]float64       `json:"m"`
+			Rol    string            `json:"rol"` // "normal" | "negatif" | "ayar"
+			Ayar   map[string]string `json:"ayar"`
+		} `json:"ekler"`
 	} `json:"plakalar"`
 	Filament    string  `json:"filament"`    // "" = projedeki filament
 	HizOptimize bool    `json:"hizOptimize"` // genel hızlı, kritik bölge yavaş
@@ -170,6 +177,17 @@ func (s *sunucu) projeIndir(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			n := govdeNesne(m, x.Indeks, x.M, adlar[x.Indeks])
+			for _, e := range x.Ekler {
+				if e.Indeks < 0 || e.Indeks >= len(m.Parcalar) {
+					continue
+				}
+				g := govdeNesne(m, e.Indeks, e.M, adlar[e.Indeks])
+				tur := map[string]string{"negatif": "negative_part", "ayar": "modifier_part"}[e.Rol]
+				if tur == "" {
+					tur = "normal_part"
+				}
+				n.Hacimler = append(n.Hacimler, stl.TMFHacim{Tur: tur, Ad: g.Ad, Tepeler: g.Tepeler, Ucgenler: g.Ucgenler, Ayar: e.Ayar})
+			}
 			if ist.Kritik == nil || *ist.Kritik {
 				for bi, b := range x.Bolgeler {
 					t, u := stl.KutuHacim(f32(b[0]), f32(b[1]), nil)

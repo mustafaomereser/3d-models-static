@@ -30,6 +30,8 @@ Bayraklar: `-tarayici` (pencere yerine tarayıcı), `-yalniz-sunucu`, `-port 808
 | Profil denetimi | Fan, yan fan, sıcaklık, hız, dikiş, akış, duvar/dolgu, malzeme |
 | Düzenleme | Kalınlaştırma (dış ölçüyü koruyarak), iç köşe takviye kaburgası, geri al, yönlendirilmiş STL |
 | Dilimleyiciye aktar | Tüm plakalar, tek plaka ya da seçili nesneler (sağ tık / Ctrl+Shift+E) → 3MF proje: yön, konum ve dayanım için düzeltilmiş ayarlar (sıcaklık, fan, yan fan, duvar, dolgu, hız, dikiş, destek) içinde. Creality Print / Orca / Bambu Studio'da açıp yalnız dilimlenir. Proje ayarı kaynak 3MF'ten, yoksa son açılan 3MF'ten alınır. Seçenekler: bastığın filament, işaretli kırılma/yük bölgelerine ayar kutusu (modifier: %100 dolgu, +2 duvar, yavaş), hızı optimize et (genel hızlı, kritik bölge yavaş), kırılan bölgeden test parçası (negatif hacimle kesilir) |
+| Proje dosyası | Ctrl+S ile `.fdmproje`: düzenlenmiş geometri (kaburga, kalınlaştırma, silme, çoğaltma), yerleşim, roller, işaretler ve dilimleyici ayarları tek dosyada; Aç ile olduğu gibi geri gelir. Son açılan 6 dosya ve oturumları otomatik saklanır |
+| Dilimleyici araçları | Şekil ekle (kutu, silindir, koni, küre), kesici (negatif hacim: bindiği modelden dilimleyicide çıkarılır), ayar kutusu (modifier), birleştir (tek nesne), boyut / ölçek, yükseklik (PgUp / PgDn) |
 | Çıktı | STL (plaka / seçim), yazdırılabilir HTML/PDF rapor |
 
 > Sonuçlar **yaklaşık tahmindir**, tam FEA değildir.
