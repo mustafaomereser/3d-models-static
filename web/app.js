@@ -1620,7 +1620,8 @@ const secimHedef = new THREE.WebGLRenderTarget(1, 1);
 const secimPiksel = new Uint8Array(4);
 function secimMalzemesi(bas) {
   return new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
+    // glslVersion verilmez: Three.js WebGL2'de zaten '#version 300 es' ekler ve çıktıyı
+    // (pc_fragColor ← gl_FragColor) yalnız bu durumda tanımlar. GLSL3 verilirse çıktı tanımsız kalır.
     side: THREE.DoubleSide,
     uniforms: { uBas: { value: bas } },
     vertexShader: `uniform int uBas;
@@ -1629,7 +1630,6 @@ void main() {
   vNo = gl_VertexID / 3 + uBas;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`,
-    // Three.js GLSL3 önekinde çıktı (pc_fragColor) zaten tanımlı: gl_FragColor ona eşlenir
     fragmentShader: `flat in int vNo;
 void main() {
   int i = vNo + 1;
