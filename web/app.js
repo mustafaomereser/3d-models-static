@@ -1896,11 +1896,11 @@ function secimBaslat(mod) {
     tabla: 'Tablaya oturacak yüzeye tıklayın',
     yukUc: 'Yükün uygulandığı noktaya (ör. klips ucu) tıklayın',
     yukKok: 'Çıkıntının köküne (gövdeye bağlandığı yer) tıklayın — kiriş hesabı için',
-    kirikKok: '1/2 — Çatlağın / kırılma hattının olduğu yere tıklayın',
-    kirikUc: '2/2 — Kopan parçanın ucuna (yükün geldiği uca) tıklayın',
+    kirikKok: 'Parçanın koptuğu / çatladığı yere bir kez tıklayın',
+    kirikUc: 'İşaretlendi ✓ — İstersen kopan parçanın en uç noktasına da tıkla (kuvvetin yönünü anlarız). Bilmiyorsan "Atla" de',
   }[mod];
   $('secimMetin').textContent = metin;
-  $('secimAtla').hidden = mod !== 'yukKok';
+  $('secimAtla').hidden = mod !== 'yukKok' && mod !== 'kirikUc';
   $('secimCubugu').hidden = false;
   $('tablayaYatir').classList.toggle('aktif', mod === 'tabla');
   tuval.style.cursor = 'crosshair';
@@ -1915,7 +1915,13 @@ function secimBitir() {
 
 $('secimIptal').addEventListener('click', () => { durum.bekleyenYuk = null; secimBitir(); yukleriCiz(); });
 $('secimAtla').addEventListener('click', () => {
-  if (durum.bekleyenYuk) yukTamamla(durum.bekleyenYuk);
+  const y = durum.bekleyenYuk;
+  if (y?.kirik && !y.uc) {
+    // Uç verilmedi: kopan parça yüzeyin dışına doğru ~8 mm kabul edilir
+    y.uc = y.kok.map((v, k) => v + y.yuzeyN[k] * 8);
+    yukTamamla(y);
+    bilgiGoster('Kırılma yeri eklendi. Yön önerisi, güçlendirme ve 3MF aktarma artık bu noktayı dikkate alır.');
+  } else if (y) yukTamamla(y);
   secimBitir();
 });
 window.addEventListener('keydown', (e) => {
@@ -2049,7 +2055,7 @@ function secimUygula(mod, b) {
       durum.bekleyenYuk.uc = nokta;
       durum.bekleyenYuk.yuzeyN = n;
       yukTamamla(durum.bekleyenYuk);
-      bilgiGoster('Kırılma noktası eklendi. Yön önerisi ve düşme testi artık bu noktaya göre çalışır.');
+      bilgiGoster('Kırılma yeri eklendi. Yön önerisi, güçlendirme ve 3MF aktarma artık bu noktayı dikkate alır.');
     }
     secimBitir();
   }
@@ -2297,7 +2303,7 @@ async function baglamMenuAc(x, y, b) {
 
   o.push('-', { grup: 'Dayanım' });
   if (nokta) {
-    o.push({ ad: 'Burası kırıldı', alt: 'Sonra kopan parçanın ucuna tıklayın', simge: 'catlak', tehlike: true, eylem: () => secimUygula('kirikKok', b) });
+    o.push({ ad: 'Burası kırıldı', alt: 'Tıkladığın yer işaretlenir; kopan ucu göstermek isteğe bağlı', simge: 'catlak', tehlike: true, eylem: () => secimUygula('kirikKok', b) });
     o.push({ ad: 'Buraya yük uygula', alt: 'Sonra çıkıntının köküne tıklayın', simge: 'kuvvet', eylem: () => { parcayaGec(); secimUygula('yukUc', b); } });
   }
   o.push({ ad: 'Düşme testini çalıştır', simge: 'dusme', eylem: () => { parcayaGec(); sekmeAc('dayanim'); dusmeHesapla(); } });
