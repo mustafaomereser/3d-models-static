@@ -2766,7 +2766,17 @@ $('otoUygula').addEventListener('click', async () => {
       // Düzenleme parça sırasını değiştirmiş olabilir: işlenen gövdelerin yeni indeksleri
       if (govde.parcalar.length && j.parcalar?.length) secimAyarla(j.parcalar);
     }
-    if (govde.yon) yonUygula(j.baskiYonu);
+    if (govde.yon && j.parcaYonlari?.length) {
+      // Her parça kendi en iyi yönüne çevrilir (tek geri al adımı); kilitli plakadakiler hariç
+      kaydet('Baskı yönü');
+      const liste = [];
+      for (const { parca, yon } of j.parcaYonlari) {
+        if (!durum.yerlesim[parca] || kilitli(durum.yerlesim[parca].plaka)) continue;
+        durum.yerlesim[parca].q.copy(new THREE.Quaternion().setFromUnitVectors(v3(yon).normalize(), Z));
+        liste.push(parca);
+      }
+      yonSonrasi(liste, false);
+    } else if (govde.yon) yonUygula(j.baskiYonu);
     yonListeYaz();
     sonuc.innerHTML = otoSonucYaz(j);
     $('otoUygula').hidden = true;

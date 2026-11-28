@@ -847,7 +847,8 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 	}
 	// Yön: tek gövde ya da (birden çoksa) en büyük seçili gövde için; tümü seçiliyse bütün model
 	ist.Parca = -1
-	if !tumu {
+	_ = tumu
+	{
 		for _, p := range yeniHedef {
 			if ist.Parca < 0 || hedefMd.m.Parcalar[p].HacimMM3 > hedefMd.m.Parcalar[ist.Parca].HacimMM3 {
 				ist.Parca = p
@@ -863,15 +864,32 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adim("kalınlık")
+	// Her gövdeye kendi en iyi yönü (dilimleyicideki otomatik yönlendirme gibi)
+	type parcaYon struct {
+		Parca int       `json:"parca"`
+		Yon   mesh.Vec3 `json:"yon"`
+	}
 	var en, tum []analiz.YonAday
+	var parcaYonlari []parcaYon
 	if ist.Yon {
-		en, tum = analiz.YonOner(hedefMd.m, k.Degerler, analiz.YonGirdi{
-			Esik: ist.Esik, KoseAci: ist.KoseAci, Parca: ist.Parca,
-			Yukler: yukleriEsle(hedefMd.m, ist.Yukler), BVH: hedefMd.bvh,
-		}, 3)
+		yukler := yukleriEsle(hedefMd.m, ist.Yukler)
+		for _, p := range yeniHedef {
+			e, t := analiz.YonOner(hedefMd.m, k.Degerler, analiz.YonGirdi{
+				Esik: ist.Esik, KoseAci: ist.KoseAci, Parca: p, Yukler: yukler, BVH: hedefMd.bvh,
+			}, 3)
+			if len(e) == 0 {
+				continue
+			}
+			parcaYonlari = append(parcaYonlari, parcaYon{p, e[0].Yon})
+			if p == ist.Parca {
+				en, tum = e, t
+			}
+		}
 		if len(en) > 0 {
 			ist.BaskiYonu = en[0].Yon
-			aciklamalar = append(aciklamalar, fmt.Sprintf("Baskı yönü %d aday arasından seçildi (skor %.2f).", len(tum), en[0].Skor))
+		}
+		if len(parcaYonlari) > 0 {
+			aciklamalar = append(aciklamalar, fmt.Sprintf("%d parçanın her birine kendi en iyi baskı yönü seçildi (%d aday).", len(parcaYonlari), len(tum)))
 		}
 	}
 	adim("yön")
@@ -911,17 +929,18 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 
 	oz := ozet(hedefMd)
 	jsonYaz(w, http.StatusOK, map[string]any{
-		"model":       oz,
-		"degisti":     degisti,
-		"parca":       ist.Parca, // düzenleme parça sırasını değiştirebilir: yeni indeks
-		"parcalar":    yeniHedef, // işlenen gövdelerin yeni indeksleri
-		"baskiYonu":   ist.BaskiYonu,
-		"yonlar":      en,
-		"malzeme":     onerilen,
-		"once":        once,
-		"sonra":       sonra,
-		"aciklamalar": aciklamalar,
-		"sureMs":      time.Since(bas).Milliseconds(),
+		"model":        oz,
+		"degisti":      degisti,
+		"parca":        ist.Parca, // düzenleme parça sırasını değiştirebilir: yeni indeks
+		"parcalar":     yeniHedef, // işlenen gövdelerin yeni indeksleri
+		"parcaYonlari": parcaYonlari,
+		"baskiYonu":    ist.BaskiYonu,
+		"yonlar":       en,
+		"malzeme":      onerilen,
+		"once":         once,
+		"sonra":        sonra,
+		"aciklamalar":  aciklamalar,
+		"sureMs":       time.Since(bas).Milliseconds(),
 	})
 }
 
