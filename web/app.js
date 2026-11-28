@@ -3614,9 +3614,12 @@ function zayifYaz() {
 }
 
 // zayifCiz: her adayı kökten uca turuncu çubuk + numaralı nokta olarak gösterir
+let zayifIsaretler = [];
 function zayifCiz() {
+  zayifParlamaDurdur();
   for (const c of zayifNesneleri) { c.parent?.remove(c); c.geometry?.dispose(); c.material?.dispose(); }
   zayifNesneleri = [];
+  zayifIsaretler = [];
   durum.zayif.forEach((z, i) => {
     const grp = parcaGruplari[z.parca];
     if (!grp) return;
@@ -3629,6 +3632,7 @@ function zayifCiz() {
     cizgi.renderOrder = 6;
     grp.add(top, cizgi);
     zayifNesneleri.push(top, cizgi);
+    zayifIsaretler[i] = { top, cizgi };
   });
   kirlet();
 }
@@ -3645,6 +3649,58 @@ function zayifGoster(i) {
   kamera.position.copy(p).addScaledVector(yon, uz);
   kontrol.update();
   kirlet();
+  [...$('zayifListe').children].forEach((d, j) => d.classList.toggle('secili', j === i));
+  zayifParlat(i);
+}
+
+// zayifParlat: seçilen zayıf noktayı ~4 sn yanıp söndürür: çıkıntı boyunca kalın bir çubuk ve
+// kökte büyüyüp küçülen hale; diğer işaretler soluklaşır.
+let zayifParlama = null;
+function zayifParlamaDurdur() {
+  if (!zayifParlama) return;
+  zayifParlama.bitir();
+  zayifParlama = null;
+}
+function zayifParlat(i) {
+  zayifParlamaDurdur();
+  const z = durum.zayif[i], grp = parcaGruplari[z?.parca];
+  if (!grp) return;
+  const kok = v3(z.kok), uc = v3(z.uc);
+  const L = Math.max(1, kok.distanceTo(uc));
+  const r = Math.max(0.6, z.kalinlikMM * 0.7);
+  const cubuk = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 16), new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false }));
+  cubuk.position.copy(kok).add(uc).multiplyScalar(0.5);
+  cubuk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), uc.clone().sub(kok).normalize());
+  const haleR = Math.max(4, L * 0.45);
+  const hale = new THREE.Mesh(new THREE.SphereGeometry(haleR, 24, 16), new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false, depthWrite: false }));
+  hale.position.copy(kok);
+  for (const x of [cubuk, hale]) x.renderOrder = 8;
+  grp.add(cubuk, hale);
+  const digerleri = zayifIsaretler.filter((x, j) => x && j !== i);
+  for (const x of digerleri) { x.top.material.opacity = 0.2; x.cizgi.visible = false; }
+  const bas = performance.now();
+  let bitti = false;
+  const adim = () => {
+    if (bitti) return;
+    const t = (performance.now() - bas) / 1000;
+    const dalga = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.6);
+    cubuk.material.opacity = 0.35 + 0.65 * dalga;
+    cubuk.material.color.setHex(dalga > 0.5 ? 0xffffff : 0xff3b3b);
+    hale.scale.setScalar(0.6 + 0.8 * dalga);
+    hale.material.opacity = 0.35 * (1 - dalga) + 0.05;
+    kirlet(60);
+    if (t > 4.5) { zayifParlamaDurdur(); return; }
+    requestAnimationFrame(adim);
+  };
+  zayifParlama = {
+    bitir() {
+      bitti = true;
+      for (const x of [cubuk, hale]) { x.parent?.remove(x); x.geometry.dispose(); x.material.dispose(); }
+      for (const x of digerleri) { x.top.material.opacity = 0.9; x.cizgi.visible = true; }
+      kirlet();
+    },
+  };
+  requestAnimationFrame(adim);
 }
 
 // zayifIsaretle: adayı gerçek kırılma noktası olarak ekler (3MF ayar kutusu, test parçası, yön önerisi kullanır)
