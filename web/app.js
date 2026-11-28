@@ -2717,11 +2717,10 @@ function guclendirAc() {
   if (!durum.model) return;
   const p = durum.seciliParca, n = durum.secim.size;
   $('otoBaslik').textContent = p >= 0 ? `${parcaAdi(p)} parçasını güçlendir` : n > 1 ? `Seçili ${n} parçayı güçlendir` : 'Tüm modeli güçlendir';
-  $('otoHedefMetin').textContent = n > 1
-    ? 'Yalnız seçili parçalardaki ince duvarlar ve keskin iç köşeler işlenir; diğerleri değişmez. Daha önce kaburga eklenmiş köşeler atlanır. Yön en büyük seçili parçaya göre seçilir.'
-    : p >= 0
-    ? 'Yalnız bu parçadaki ince duvarlar ve keskin iç köşeler işlenir; diğer parçalar değişmez. Yön önerisi de bu parçaya uygulanır.'
-    : 'Tüm parçalardaki ince duvarlar ve keskin iç köşeler işlenir. Tek bir parçayı güçlendirmek için önce onu seçin (ya da parçaya sağ tıklayın).';
+  const kim = n > 1 ? `Seçili ${n} parça` : p >= 0 ? 'Bu parça' : 'Tüm parçalar';
+  $('otoHedefMetin').textContent = `${kim} için en iyi baskı yönü ve dilimleyici ayarı önerilir; modelin şekli değişmez. ` +
+    'Kalınlaştırma ve kaburga isteğe bağlıdır ve yalnız kapalı (watertight) parçalara uygulanır; diğer parçalara dokunulmaz.' +
+    (n > 1 || p >= 0 ? '' : ' Tek bir parça için önce onu seçin.');
   $('otoHedef').value = durum.esik;
   $('otoSecenek').hidden = false;
   $('otoSonuc').hidden = true;

@@ -453,24 +453,26 @@
     </div>
     <div id="otoSecenek" class="pencere-govde">
       <div class="secenek">
-        <label class="anahtar-satir"><input type="checkbox" id="otoKalinlastir" checked><span class="anahtar"></span>İnce bölgeleri hedef kalınlığa getir</label>
+        <label class="anahtar-satir"><input type="checkbox" id="otoYon" checked><span class="anahtar"></span>En iyi baskı yönünü seç</label>
+        <div class="secenek-alt soluk">Modelin şekli değişmez; yalnız tablada nasıl duracağı. İşaretlenen kırılma ve yükler dahil edilir.</div>
+      </div>
+      <p class="dipnot">Malzeme ve dilimleyici ayarı önerisi (duvar, katman, dolgu) her durumda hazırlanır; şekle dokunmaz.</p>
+      <div class="menu-grup">Şekli değiştiren düzenlemeler (isteğe bağlı)</div>
+      <p class="dipnot kirmizi-metin">Modelin geometrisini değiştirir. Yalnız kapalı (watertight) parçalara uygulanır; açık / delikli mesh'ler olduğu gibi kalır.</p>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoKalinlastir"><span class="anahtar"></span>İnce bölgeleri hedef kalınlığa getir</label>
         <div class="secenek-alt">
           <div class="sayi-girdi dar"><input type="number" id="otoHedef" min="0.4" max="10" step="0.1" value="1.6"><span>mm</span></div>
           <label class="onay"><input type="checkbox" id="otoKoru" checked> Dış ölçüyü koru</label>
         </div>
       </div>
       <div class="secenek">
-        <label class="anahtar-satir"><input type="checkbox" id="otoTakviye" checked><span class="anahtar"></span>Keskin iç köşelere takviye kaburgası</label>
+        <label class="anahtar-satir"><input type="checkbox" id="otoTakviye"><span class="anahtar"></span>Keskin iç köşelere takviye kaburgası</label>
         <div class="secenek-alt">
           <span class="soluk">Bacak boyu</span>
           <div class="sayi-girdi dar"><input type="number" id="otoBoyut" min="0.5" max="20" step="0.5" value="2.5"><span>mm</span></div>
         </div>
       </div>
-      <div class="secenek">
-        <label class="anahtar-satir"><input type="checkbox" id="otoYon" checked><span class="anahtar"></span>En iyi baskı yönünü seç</label>
-        <div class="secenek-alt soluk">İşaretlenen kırılma ve yükler dahil edilir.</div>
-      </div>
-      <p class="dipnot">Malzeme ve dilimleyici ayarı önerisi her durumda hazırlanır.</p>
     </div>
     <div id="otoSonuc" class="pencere-govde" hidden></div>
     <div class="pencere-alt">

@@ -332,6 +332,10 @@ func takviyeUygula(m *mesh.Mesh, b *mesh.BVH, aci, boyut float64, sec []int, par
 			if kb.MinAci > 120 || kb.UzunlukMM < 2*boyut || len(kb.Kenarlar) == 0 {
 				continue
 			}
+			// Açık / manifold olmayan gövdede iç köşe yönü güvenilmez: kaburga dışa düşebilir
+			if pb := m.ParcaBul(m.Kenarlar[kb.Kenarlar[0]].U[0]); pb >= 0 && !m.Parcalar[pb].Kapali {
+				continue
+			}
 			if parca >= 0 && m.ParcaBul(m.Kenarlar[kb.Kenarlar[0]].U[0]) != parca {
 				continue
 			}
@@ -726,8 +730,30 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		hedefMi[p] = true
 	}
 	tumu := len(hedef) == len(m.Parcalar)
+	secilen := hedef // yön ve yanıt için seçili tüm gövdeler
 	var aciklamalar []string
 	degisti := false
+	// Şekli değiştiren düzenlemeler yalnız kapalı (watertight) gövdelere uygulanır: açık ya da
+	// manifold olmayan mesh'te iç/dış ayrımı güvenilmez, kaburgalar yanlış tarafa düşüp modeli bozar
+	if ist.Kalinlastir || ist.Takviye {
+		var kapali []int
+		acik := 0
+		for _, p := range hedef {
+			if m.Parcalar[p].Kapali {
+				kapali = append(kapali, p)
+			} else {
+				hedefMi[p] = false
+				acik++
+			}
+		}
+		if acik > 0 {
+			aciklamalar = append(aciklamalar, fmt.Sprintf("%d parça kapalı (watertight) değil; şekli bozmamak için bunlara kalınlaştırma ve kaburga uygulanmadı. Önce mesh'i onarın (ör. dilimleyicide \"Onar\").", acik))
+		}
+		if len(kapali) == 0 {
+			ist.Kalinlastir, ist.Takviye = false, false
+		}
+		hedef = kapali
+	}
 	altU, altH := parcaUcgenleri(m, hedef, mesh.Vec3{}, nil, nil, nil)
 	var alt *mesh.Mesh
 	if ist.Kalinlastir {
@@ -779,7 +805,7 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 			aciklamalar = append(aciklamalar, "Kaburga gerektiren belirgin iç köşe yok (≤ 120° ve en az iki bacak boyu uzunlukta).")
 		}
 	}
-	yeniHedef := hedef
+	yeniHedef := secilen
 	hedefMd := md
 	if degisti {
 		// Diğer gövdeler aynen + düzenlenmiş hedef gövdeler → tek kurulum (ipuçlarıyla hızlı)
@@ -800,13 +826,24 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		yeni := mesh.KurEk(append(u, altU...), 0, h)
 		adim("model kuruldu")
 		yeniHedef = nil
-		for _, p := range hedef {
+		for _, p := range secilen {
 			if q := parcaEsle(m, p, yeni); q >= 0 {
 				yeniHedef = append(yeniHedef, q)
 			}
 		}
 		hedefMd = s.ekle(yeniAd(md.ad, "saglam"), md.bicim, yeni)
 		hedefMd.devral(md)
+		// Şeklin ne kadar değiştiği açıkça söylenir
+		var once, sonra float64
+		for _, p := range secilen {
+			once += m.Parcalar[p].HacimMM3
+		}
+		for _, p := range yeniHedef {
+			sonra += yeni.Parcalar[p].HacimMM3
+		}
+		if once > 0 {
+			aciklamalar = append(aciklamalar, fmt.Sprintf("Şekil değişti: hacim %.1f cm³ → %.1f cm³ (%+.0f%%). Geçme / oturma yüzeylerini kontrol edin; istemezseniz Ctrl+Z.", once/1000, sonra/1000, (sonra/once-1)*100))
+		}
 	}
 	// Yön: tek gövde ya da (birden çoksa) en büyük seçili gövde için; tümü seçiliyse bütün model
 	ist.Parca = -1
