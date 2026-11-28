@@ -487,9 +487,33 @@
 <!-- Dilimleyici Projesi Penceresi Başla -->
 <div class="pencere-arka" id="projePencere" hidden>
   <div class="pencere" role="dialog" aria-labelledby="projeBaslik">
-    <div class="pencere-ust"><h2 id="projeBaslik">Dilimleyici projesi hazır</h2></div>
-    <div class="pencere-govde" id="projeIcerik"></div>
-    <div class="pencere-alt"><button class="dugme birincil" id="projeKapat">Tamam</button></div>
+    <div class="pencere-ust"><h2 id="projeBaslik">Dilimleyiciye aktar (3MF)</h2><p id="projeAlt"></p></div>
+    <div class="pencere-govde" id="projeSecenek">
+      <div class="alan">
+        <label for="projeFilament">Bastığın filament</label>
+        <select id="projeFilament">
+          <option value="">Projedeki filament</option>
+          <option value="PLA">PLA / PLA+</option>
+          <option value="PETG">PETG</option>
+          <option value="ABS">ABS</option>
+          <option value="ASA">ASA</option>
+        </select>
+        <div class="secenek-alt soluk">Sıcaklık ve fan bu filamente göre ayarlanır.</div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="projeKritik" checked><span class="anahtar"></span>Kırılan / yük alan bölgeleri ayrıca güçlendir</label>
+        <div class="secenek-alt soluk" id="projeKritikMetin"></div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="projeHiz"><span class="anahtar"></span>Hızı optimize et</label>
+        <div class="secenek-alt soluk">Açık: parçanın geneli hızlı (dış duvar ≤150, iç ≤200 mm/s), yalnız kritik bölgeler yavaş; baskı süresi kısalır. Kapalı: her yer yavaş ve en sağlam (dış 60, iç 120 mm/s).</div>
+      </div>
+    </div>
+    <div class="pencere-govde" id="projeIcerik" hidden></div>
+    <div class="pencere-alt">
+      <button class="dugme hayalet" id="projeKapat">Kapat</button>
+      <button class="dugme birincil simgeli" id="projeIndirDugme"><svg class="ik"><use href="#i-indir"/></svg>3MF indir</button>
+    </div>
   </div>
 </div>
 <!-- Dilimleyici Projesi Penceresi Bitir -->

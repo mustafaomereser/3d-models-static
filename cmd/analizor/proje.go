@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -81,13 +82,18 @@ func duzAyar(p map[string]any) map[string]string {
 type projeIstek struct {
 	istek
 	Plakalar [][]struct {
-		Indeks int         `json:"indeks"`
-		M      [16]float64 `json:"m"`
+		Indeks   int             `json:"indeks"`
+		M        [16]float64     `json:"m"`
+		Bolgeler [][2][3]float64 `json:"bolgeler"` // kritik bölge kutuları (tabla koordinatı, min/maks)
 	} `json:"plakalar"`
-	TablaW float64 `json:"tablaW"`
-	TablaD float64 `json:"tablaD"`
-	Ek     string  `json:"ek"`
-	Ayarla *bool   `json:"ayarla"` // false: ayarlar olduğu gibi kalır
+	Filament    string  `json:"filament"`    // "" = projedeki filament
+	HizOptimize bool    `json:"hizOptimize"` // genel hızlı, kritik bölge yavaş
+	Kritik      *bool   `json:"kritik"`      // kritik bölgelere ayar kutusu (varsayılan açık)
+	Test        bool    `json:"test"`        // yalnız kritik bölgeyi içeren test parçası
+	TablaW      float64 `json:"tablaW"`
+	TablaD      float64 `json:"tablaD"`
+	Ek          string  `json:"ek"`
+	Ayarla      *bool   `json:"ayarla"` // false: ayarlar olduğu gibi kalır
 }
 
 // projeIndir, plakaları ve dayanım ayarlarını dilimleyici projesi (3MF) olarak indirir.
@@ -131,7 +137,7 @@ func (s *sunucu) projeIndir(w http.ResponseWriter, r *http.Request) {
 	var nesneAyar map[string]string
 	if ist.Ayarla == nil || *ist.Ayarla {
 		var yeni map[string]string
-		yeni, degisim = analiz.DayanimAyarlari(duz, oneri)
+		yeni, degisim = analiz.DayanimAyarlari(duz, oneri, analiz.DilimSecenek{Malzeme: ist.Filament, HizOptimize: ist.HizOptimize})
 		if proje != nil {
 			analiz.AyarUygula(proje, yeni)
 		} else {
@@ -155,19 +161,37 @@ func (s *sunucu) projeIndir(w http.ResponseWriter, r *http.Request) {
 		p.TablaW, p.TablaD = 220, 220
 	}
 	adlar := parcaAdlari(md)
-	toplam := 0
+	kritikAyar := analiz.KritikBolgeAyari(duz, oneri)
+	toplam, kutu := 0, 0
 	for _, pl := range ist.Plakalar {
 		var nesneler []stl.TMFNesne
 		for _, x := range pl {
-			if x.Indeks < 0 || x.Indeks >= len(m.Parcalar) {
+			if x.Indeks < 0 || x.Indeks >= len(m.Parcalar) || (ist.Test && len(x.Bolgeler) == 0) {
 				continue
 			}
-			nesneler = append(nesneler, govdeNesne(m, x.Indeks, x.M, adlar[x.Indeks]))
+			n := govdeNesne(m, x.Indeks, x.M, adlar[x.Indeks])
+			if ist.Kritik == nil || *ist.Kritik {
+				for bi, b := range x.Bolgeler {
+					t, u := stl.KutuHacim(f32(b[0]), f32(b[1]), nil)
+					n.Hacimler = append(n.Hacimler, stl.TMFHacim{Tur: "modifier_part", Ad: fmt.Sprintf("Kritik bölge %d", bi+1), Tepeler: t, Ucgenler: u, Ayar: kritikAyar})
+					kutu++
+				}
+			}
+			if ist.Test {
+				n.Hacimler = append(n.Hacimler, testKesici(n, x.Bolgeler))
+			}
+			nesneler = append(nesneler, n)
 			toplam++
 		}
-		p.Plakalar = append(p.Plakalar, nesneler)
+		if len(nesneler) > 0 {
+			p.Plakalar = append(p.Plakalar, nesneler)
+		}
 	}
 	if toplam == 0 {
+		if ist.Test {
+			hataYaz(w, http.StatusBadRequest, "test parçası için önce kırıldığı yeri işaretleyin (Dayanım sekmesi → Kırıldığı yeri işaretle)")
+			return
+		}
 		hataYaz(w, http.StatusBadRequest, "dışa aktarılacak parça yok")
 		return
 	}
@@ -181,6 +205,9 @@ func (s *sunucu) projeIndir(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", asciiAd(ad), url.PathEscape(ad)))
 	w.Header().Set("X-Ayar-Degisim", url.QueryEscape(string(ozet)))
 	w.Header().Set("X-Ayar-Kaynak", kaynak)
+	w.Header().Set("X-Kritik-Kutu", fmt.Sprint(kutu))
+	w.Header().Set("X-Parca-Sayisi", fmt.Sprint(toplam))
+	w.Header().Set("X-Plaka-Sayisi", fmt.Sprint(len(p.Plakalar)))
 	if err := stl.TMFProjeYaz(w, p); err != nil {
 		log.Printf("3mf yazılamadı: %v", err)
 		return
@@ -250,4 +277,35 @@ func parcaAdlari(md *model) []string {
 		}
 	}
 	return ad
+}
+
+func f32(v [3]float64) [3]float32 { return [3]float32{float32(v[0]), float32(v[1]), float32(v[2])} }
+
+// testKesici, gövdeden kritik bölge dışını çıkaran negatif hacim: dışı gövdeyi saran kutu,
+// içi (boş kısmı) kritik bölgelerin birleşimi + 8 mm pay ve tabladan (z=0) başlar ki test
+// parçası havada kalmasın. Dilimleyici yalnız bu boşluğa düşen kısmı basar.
+func testKesici(n stl.TMFNesne, bolgeler [][2][3]float64) stl.TMFHacim {
+	gmn := [3]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+	gmx := [3]float32{-math.MaxFloat32, -math.MaxFloat32, -math.MaxFloat32}
+	for _, v := range n.Tepeler {
+		for k := 0; k < 3; k++ {
+			gmn[k] = min(gmn[k], v[k])
+			gmx[k] = max(gmx[k], v[k])
+		}
+	}
+	imn := [3]float32{math.MaxFloat32, math.MaxFloat32, 0}
+	imx := [3]float32{-math.MaxFloat32, -math.MaxFloat32, 0}
+	for _, b := range bolgeler {
+		for k := 0; k < 3; k++ {
+			imn[k] = min(imn[k], float32(b[0][k])-8)
+			imx[k] = max(imx[k], float32(b[1][k])+8)
+		}
+	}
+	const pay = 5
+	dmn := [3]float32{min(gmn[0], imn[0]) - pay, min(gmn[1], imn[1]) - pay, gmn[2] - 2}
+	dmx := [3]float32{max(gmx[0], imx[0]) + pay, max(gmx[1], imx[1]) + pay, max(gmx[2], imx[2]) + pay}
+	imn[2] = gmn[2] - 1 // tabladan başla
+	imx[2] = min(imx[2], dmx[2]-1)
+	t, u := stl.KutuHacim(dmn, dmx, &[2][3]float32{imn, imx})
+	return stl.TMFHacim{Tur: "negative_part", Ad: "Test kesici", Tepeler: t, Ucgenler: u}
 }

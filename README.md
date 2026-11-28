@@ -27,7 +27,7 @@ Bayraklar: `-tarayici` (pencere yerine tarayıcı), `-yalniz-sunucu`, `-port 808
 | Düşme testi | Kütle (ayarlardan) + ek kütle, yükseklik, temas rijitliği → 6 yönde kuvvet, gerilme, SF, en fazla düşme yüksekliği |
 | Profil denetimi | Fan, yan fan, sıcaklık, hız, dikiş, akış, duvar/dolgu, malzeme |
 | Düzenleme | Kalınlaştırma (dış ölçüyü koruyarak), iç köşe takviye kaburgası, geri al, yönlendirilmiş STL |
-| Dilimleyiciye aktar | Tüm plakalar, tek plaka ya da seçili nesneler (sağ tık / Ctrl+Shift+E) → 3MF proje: yön, konum ve dayanım için düzeltilmiş ayarlar (sıcaklık, fan, yan fan, duvar, dolgu, hız, dikiş, destek) içinde. Creality Print / Orca / Bambu Studio'da açıp yalnız dilimlenir. Proje ayarı kaynak 3MF'ten, yoksa son açılan 3MF'ten alınır |
+| Dilimleyiciye aktar | Tüm plakalar, tek plaka ya da seçili nesneler (sağ tık / Ctrl+Shift+E) → 3MF proje: yön, konum ve dayanım için düzeltilmiş ayarlar (sıcaklık, fan, yan fan, duvar, dolgu, hız, dikiş, destek) içinde. Creality Print / Orca / Bambu Studio'da açıp yalnız dilimlenir. Proje ayarı kaynak 3MF'ten, yoksa son açılan 3MF'ten alınır. Seçenekler: bastığın filament, işaretli kırılma/yük bölgelerine ayar kutusu (modifier: %100 dolgu, +2 duvar, yavaş), hızı optimize et (genel hızlı, kritik bölge yavaş), kırılan bölgeden test parçası (negatif hacimle kesilir) |
 | Çıktı | STL (plaka / seçim), yazdırılabilir HTML/PDF rapor |
 
 > Sonuçlar **yaklaşık tahmindir**, tam FEA değildir.

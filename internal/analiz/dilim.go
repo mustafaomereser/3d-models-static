@@ -40,7 +40,13 @@ var malzemeHedefleri = []struct {
 // DayanimAyarlari, mevcut dilimleyici ayarlarını (a, düz anahtar→değer) dayanım için düzeltir.
 // Yalnız parçayı zayıflatan değerler değişir; zaten iyi olanlara dokunulmaz.
 // Dönüş: yeni değerler ve değişiklik listesi.
-func DayanimAyarlari(a map[string]string, o BaskiAyari) (map[string]string, []AyarDegisim) {
+// DilimSecenek, dışa aktarma seçenekleri.
+type DilimSecenek struct {
+	Malzeme     string // basılan filament ("" = proje ayarındaki filament_type)
+	HizOptimize bool   // genel hız yüksek kalır, kritik bölgeler ayar kutusuyla yavaş basılır
+}
+
+func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[string]string, []AyarDegisim) {
 	yeni := map[string]string{}
 	var deg []AyarDegisim
 	koy := func(k, ad, v string) {
@@ -69,6 +75,9 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari) (map[string]string, []Ay
 
 	// Malzeme: sıcaklık ve soğutma (katmanlar arası bağın asıl belirleyicisi)
 	malzeme := strings.ToUpper(ayarMetin(a, "filament_type"))
+	if sec.Malzeme != "" {
+		malzeme = strings.ToUpper(sec.Malzeme)
+	}
 	if malzeme == "" {
 		malzeme = "PLA"
 	}
@@ -93,7 +102,11 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari) (map[string]string, []Ay
 		break
 	}
 	enCok("additional_cooling_fan_speed", "Yan (yardımcı) fan (%)", 0, "")
-	enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 12, "")
+	if sec.HizOptimize {
+		enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 20, "")
+	} else {
+		enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 12, "")
+	}
 
 	// İşlem: duvar, dolgu, kapak, hız, dikiş
 	enAz("wall_loops", "Duvar döngüsü", float64(max(o.DuvarSayisi, 4)), "")
@@ -111,8 +124,14 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari) (map[string]string, []Ay
 	if ayarMetin(a, "wall_generator") == "classic" {
 		koy("wall_generator", "Duvar üreteci", "arachne")
 	}
-	enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 60, "")
-	enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 120, "")
+	if sec.HizOptimize {
+		// Genel parça hızlı; yavaşlık yalnız kritik bölgelerin ayar kutularında (KritikBolgeAyari)
+		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 150, "")
+		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 200, "")
+	} else {
+		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 60, "")
+		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 120, "")
+	}
 	if s := ayarMetin(a, "seam_position"); s == "aligned" || s == "" {
 		koy("seam_position", "Dikiş konumu", "random")
 	}
@@ -215,4 +234,21 @@ func AyarMetni(d []AyarDegisim) []string {
 		out[i] = fmt.Sprintf("%s: %s → %s", x.Ad, x.Eski, x.Yeni)
 	}
 	return out
+}
+
+// KritikBolgeAyari, kırılan / yük alan bölgeyi saran ayar kutusunun (modifier) ayarları:
+// bölge dolu ve fazla duvarla, yavaş basılır; parçanın geri kalanı genel ayarla kalır.
+func KritikBolgeAyari(a map[string]string, o BaskiAyari) map[string]string {
+	duvar := max(o.DuvarSayisi, 4) + 2
+	if c, ok := ayarSayi(a, "wall_loops"); ok && int(c)+2 > duvar {
+		duvar = int(c) + 2
+	}
+	return map[string]string{
+		"wall_loops":            strconv.Itoa(min(duvar, 10)),
+		"sparse_infill_density": "100%",
+		"sparse_infill_pattern": "gyroid",
+		"outer_wall_speed":      "50",
+		"inner_wall_speed":      "80",
+		"sparse_infill_speed":   "100",
+	}
 }

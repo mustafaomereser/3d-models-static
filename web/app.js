@@ -2276,6 +2276,7 @@ async function baglamMenuAc(x, y, b) {
     if (cok) o.push({ ad: `Sil${ek}`, alt: 'Dosyaya dokunmaz · Ctrl+Z ile geri alınır', simge: 'carpi', kisayol: 'Del', tehlike: true, eylem: () => nesneIslem('sil', liste) });
     o.push('-', { grup: 'Dışa aktar' });
     o.push({ ad: `${liste.length > 1 ? 'Seçilenleri' : 'Bunu'} dilimleyiciye aktar (3MF)`, alt: 'Yön, konum ve dayanım ayarları içinde', simge: 'indir', kisayol: 'Ctrl+Shift+E', eylem: () => projeIndir(liste) });
+    if (liste.some((i) => kritikBolgeler(i).length)) o.push({ ad: 'Kırılan bölgeden test parçası (3MF)', alt: 'Yalnız işaretli bölge basılır: ayarları ucuza dene', simge: 'hedef', eylem: () => projeIndir(liste, true) });
     o.push({ ad: `${liste.length > 1 ? 'Seçilenleri' : 'Bunu'} STL olarak indir`, alt: 'Tabladaki yön ve konumuyla, yalnız geometri', simge: 'kup', eylem: () => stlIndir(true, null, liste) });
   }
   o.push({ ad: 'Obje ekle…', alt: 'STL / 3MF / G-code sahneye eklenir', simge: 'ac', kisayol: 'Ctrl+I', eylem: () => $('ekleGirdi').click() });
@@ -2894,6 +2895,7 @@ function disaPlakalarYaz() {
     kap.appendChild(b);
   };
   dugme(`${simge('indir')}<span>Dilimleyici projesi (3MF) — önerilen<small>${dolu} plaka, ${tumu.length} parça · yön, konum ve dayanım ayarları içinde</small></span>`, () => projeIndir(tumu));
+  if (durum.yukler.length) dugme(`${simge('hedef')}<span>Kırılan bölgeden test parçası (3MF)<small>Yalnız işaretli bölgeler, tabladan itibaren</small></span>`, () => projeIndir(tumu, true));
   if (durum.secim.size) dugme(`${simge('kup')}<span>Yalnız seçilenler → 3MF<small>${durum.secim.size} parça · Ctrl+Shift+E</small></span>`, () => projeIndir([...durum.secim]));
   const ay = document.createElement('div');
   ay.className = 'menu-ayrac';
@@ -2938,11 +2940,59 @@ function dosyaKaydet(href, ad) {
 
 // projeIndir: parçaları plakalarıyla dilimleyici projesi (3MF) olarak indirir; sunucu
 // dilimleyici ayarlarını (fan, sıcaklık, duvar, dolgu, hız, dikiş) dayanım için düzeltir.
-async function projeIndir(liste) {
+// kritikBolgeler: parçadaki işaretli kırılma / yük noktalarını saran kutular (tabla koordinatı)
+function kritikBolgeler(i) {
+  const m = tablaMatrisi(i);
+  const out = [];
+  for (const y of durum.yukler) {
+    if ((y.parca ?? parcaBul(y.uc || y.kok)) !== i) continue;
+    const pts = [y.uc, y.kok].filter(Boolean).map((p) => new THREE.Vector3(...p).applyMatrix4(m));
+    const mn = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p.getComponent(k))) - 4);
+    const mx = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p.getComponent(k))) + 4);
+    out.push([mn, mx]);
+  }
+  return out;
+}
+
+// Dışa aktarma seçenekleri: tarayıcıda saklanır, bir kez seçilir
+const projeSec = Object.assign({ filament: '', kritik: true, hiz: false }, JSON.parse(localStorage.getItem('projeSec') || '{}'));
+
+// projeIndir: seçenek penceresini açar (test = yalnız kırılan bölgeyi içeren deneme parçası)
+async function projeIndir(liste, test = false) {
   if (!durum.model) return;
   await nesneZinciri;
   liste = liste.filter((i) => durum.parcaGorunur[i] && !durum.bekleyenGizli.has(i));
   if (!liste.length) { hataGoster('Dışa aktarılacak görünür parça yok.'); return; }
+  modelGrup.updateMatrixWorld(true);
+  const bolge = liste.reduce((t, i) => t + kritikBolgeler(i).length, 0);
+  $('projeBaslik').textContent = test ? 'Test parçası (3MF)' : 'Dilimleyiciye aktar (3MF)';
+  $('projeAlt').textContent = test
+    ? 'Yalnız işaretli kırılma / yük bölgesi, tabladan itibaren basılır: tüm parçayı basmadan ayarları denersiniz.'
+    : `${liste.length} parça · yön, konum ve dayanım ayarları dosyanın içinde.`;
+  $('projeFilament').value = projeSec.filament;
+  $('projeKritik').checked = projeSec.kritik && bolge > 0;
+  $('projeKritik').disabled = !bolge;
+  $('projeKritikMetin').textContent = bolge
+    ? `${bolge} işaretli bölge %100 dolgu, +2 duvar ve yavaş basılır; parçanın geri kalanı normal.`
+    : 'İşaretli kırılma / yük yok. Dayanım sekmesinde "Kırıldığı yeri işaretle" ile ekleyin.';
+  $('projeHiz').checked = projeSec.hiz;
+  $('projeSecenek').hidden = false;
+  $('projeIcerik').hidden = true;
+  $('projeIndirDugme').hidden = false;
+  $('projeIndirDugme').disabled = test && !bolge;
+  $('projeIndirDugme').onclick = () => {
+    projeSec.filament = $('projeFilament').value;
+    if (bolge) projeSec.kritik = $('projeKritik').checked;
+    projeSec.hiz = $('projeHiz').checked;
+    localStorage.setItem('projeSec', JSON.stringify(projeSec));
+    projeCalistir(liste, test);
+  };
+  if (test && !bolge) $('projeKritikMetin').textContent = 'Test parçası için önce kırıldığı yeri işaretleyin (Dayanım sekmesi → Kırıldığı yeri işaretle).';
+  $('projePencere').hidden = false;
+}
+
+async function projeCalistir(liste, test) {
+  $('projeIndirDugme').disabled = true;
   const bitir = isBaslat('3MF hazırlanıyor…');
   try {
     modelGrup.updateMatrixWorld(true);
@@ -2950,14 +3000,17 @@ async function projeIndir(liste) {
     for (const i of liste) {
       const k = durum.yerlesim[i].plaka;
       if (!plakalar.has(k)) plakalar.set(k, []);
-      plakalar.get(k).push({ indeks: i, m: Array.from(tablaMatrisi(i).elements) });
+      plakalar.get(k).push({ indeks: i, m: Array.from(tablaMatrisi(i).elements), bolgeler: kritikBolgeler(i) });
     }
     const sirali = [...plakalar.keys()].sort((a, b) => a - b);
     const hepsi = liste.length === durum.parcaGorunur.filter(Boolean).length;
-    const ek = !hepsi && liste.length <= 3 ? `secim${liste.length}` : sirali.length === 1 ? `plaka${sirali[0]}` : 'plakalar';
+    const ek = test ? 'test' : !hepsi && liste.length <= 3 ? `secim${liste.length}` : sirali.length === 1 ? `plaka${sirali[0]}` : 'plakalar';
     const r = await fetch(`/api/model/${durum.model.id}/3mf`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...ortakIstek(), plakalar: sirali.map((k) => plakalar.get(k)), tablaW: durum.tabla.w, tablaD: durum.tabla.d, ek }),
+      body: JSON.stringify({
+        ...ortakIstek(), plakalar: sirali.map((k) => plakalar.get(k)), tablaW: durum.tabla.w, tablaD: durum.tabla.d, ek,
+        filament: projeSec.filament, kritik: projeSec.kritik, hizOptimize: projeSec.hiz, test,
+      }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).hata || r.statusText);
     const cd = r.headers.get('Content-Disposition') || '';
@@ -2967,26 +3020,37 @@ async function projeIndir(liste) {
     const url = URL.createObjectURL(await r.blob());
     dosyaKaydet(url, ad);
     setTimeout(() => URL.revokeObjectURL(url), 20000);
-    projeSonucGoster(ad, liste.length, sirali.length, degisim, r.headers.get('X-Ayar-Kaynak'));
+    projeSonucGoster(ad, Number(r.headers.get('X-Parca-Sayisi')) || liste.length, Number(r.headers.get('X-Plaka-Sayisi')) || sirali.length, degisim, r.headers.get('X-Ayar-Kaynak'), Number(r.headers.get('X-Kritik-Kutu')) || 0, test);
   } catch (err) {
     hataGoster(`3MF: ${err.message}`);
+    $('projeIndirDugme').disabled = false;
   } finally {
     bitir();
   }
 }
 
 // projeSonucGoster: hangi ayarların değiştiğini pencerede gösterir
-function projeSonucGoster(ad, n, plaka, degisim, kaynak) {
+function projeSonucGoster(ad, n, plaka, degisim, kaynak, kutu, test) {
   const satir = degisim.map((d) => `<tr><td>${kacis(d.ad)}</td><td class="s soluk">${kacis(d.eski)}</td><td class="s iyi-metin">${kacis(d.yeni)}</td></tr>`).join('');
   const not = kaynak === 'yok'
     ? '<p class="dipnot kirmizi-metin">Bu model STL / G-code ile açıldı ve daha önce dilimleyici projesi (3MF) hiç açılmadı: duvar, dolgu, hız ve dikiş nesneye yazıldı; <b>sıcaklık ve fanı</b> dilimleyicide elle girin. Bir kez 3MF proje açarsanız sonraki aktarımlarda bunlar da otomatik olur.</p>'
     : kaynak === 'sablon' ? '<p class="dipnot">Yazıcı ve filament profili son açtığınız dilimleyici projesinden alındı.</p>' : '';
+  const ekNot = [
+    kutu ? `${kutu} kritik bölgeye ayar kutusu (modifier) kondu: %100 dolgu, fazla duvar, yavaş.` : '',
+    projeSec.hiz ? 'Hız optimize: parçanın geneli hızlı, yalnız kritik bölgeler yavaş basılır.' : '',
+    test ? 'Test parçası: dilimleyici, işaretli bölgenin dışını "negatif hacim" ile keser; yalnız o kısım tabladan itibaren basılır.' : '',
+  ].filter(Boolean).map((x) => `<li>${x}</li>`).join('');
+  $('projeSecenek').hidden = true;
+  $('projeIndirDugme').hidden = true;
+  $('projeIcerik').hidden = false;
   $('projeIcerik').innerHTML = `
     <p><b>${kacis(ad)}</b> indirildi: ${n} parça, ${plaka} plaka.</p>
+    ${ekNot ? `<ul class="gecmis">${ekNot}</ul>` : ''}
     <p>Dilimleyicide (Creality Print / Orca / Bambu) açın. "Proje ayarları yüklensin mi" sorulursa <b>Evet</b> deyin, sonra yalnız <b>Dilimle</b>.</p>
     ${degisim.length ? `<table class="karsilastir"><tr><th>Dayanım için değişen ayar</th><th class="s">Eski</th><th class="s">Yeni</th></tr>${satir}</table>` : '<p>Ayarlar zaten dayanım için uygundu; değişiklik gerekmedi.</p>'}
     ${not}`;
-  $('projePencere').hidden = false;
+  $('projeBaslik').textContent = 'Dilimleyici projesi hazır';
+  $('projeAlt').textContent = '';
 }
 $('projeKapat').addEventListener('click', () => { $('projePencere').hidden = true; });
 
