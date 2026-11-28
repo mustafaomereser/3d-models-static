@@ -296,7 +296,7 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 /* Bildirimler Bitir */
 
 /* === Menüler Başla === */
-.menu { position: fixed; z-index: 30; min-width: 230px; padding: 4px; border-radius: 10px; background: #1c1d21; box-shadow: 0 16px 48px rgba(0, 0, 0, .55), 0 0 0 1px var(--cizgi-2); animation: menuGir .1s ease-out; }
+.menu { position: fixed; z-index: 30; min-width: 230px; padding: 4px; border-radius: 10px; background: #1c1d21; box-shadow: 0 16px 48px rgba(0, 0, 0, .55), 0 0 0 1px var(--cizgi-2); animation: menuGir .1s ease-out; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; }
 @keyframes menuGir { from { opacity: 0; transform: scale(.98); } }
 .menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 5px 10px 5px 8px; border: 0; border-radius: var(--r-kucuk); background: none; text-align: left; cursor: pointer; color: var(--metin); }
 .menu button:hover:not(:disabled), .menu button.odak { background: var(--vurgu); color: #fff; }

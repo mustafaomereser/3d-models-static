@@ -2582,6 +2582,7 @@ function menuGoster(el, x, y, ogeler) {
     el.appendChild(d);
   }
   el.hidden = false;
+  el.scrollTop = 0;
   const w = el.offsetWidth, h = el.offsetHeight;
   const sx = x + 4 + w > innerWidth - 8 ? Math.max(8, x - w - 4) : x + 4;
   const sy = Math.max(8, Math.min(y, innerHeight - h - 8));
