@@ -279,6 +279,10 @@ type duzenleIstek struct {
 	KoseAci  float64 `json:"koseAci"`
 	Boyut    float64 `json:"boyut"` // takviye bacak boyu (mm)
 	Koru     bool    `json:"koru"`  // dış ölçüyü koru (büyütme)
+	// "kok-takviye": tek bir zayıf noktanın kökündeki keskin iç köşelere kaburga
+	Parca   int       `json:"parca"`
+	Kok     mesh.Vec3 `json:"kok"`
+	Yaricap float64   `json:"yaricap"`
 }
 
 // kalinlastirUygula, ince bölgeleri hedef kalınlığa getirir; yeni üçgenler ve açıklama döner.
@@ -375,6 +379,43 @@ func takviyeUygula(m *mesh.Mesh, b *mesh.BVH, aci, boyut float64, sec []int, par
 		not = fmt.Sprintf(" %d köşede zaten kaburga vardı, atlandı.", atlanan)
 	}
 	return append(govde, ek...), ipucu, fmt.Sprintf("%d keskin iç köşe bölgesine (%d kenar) %.1f mm bacaklı üçgen takviye kaburgası eklendi.%s", sayi, len(kenarlar), boyut, not), sayi
+}
+
+// kokTakviye, bir zayıf noktanın (çıkıntının) kökündeki keskin iç köşe kenarlarına, kök
+// noktasından yaricap içinde kalanlara, üçgen kaburga (dolgu yuvarlatma) ekler. Yalnız kapalı
+// gövdede: açık mesh'te iç köşe yönü güvenilmez, kaburga dışa düşebilir.
+func kokTakviye(m *mesh.Mesh, b *mesh.BVH, parca int, kok mesh.Vec3, yaricap, boyut float64) ([]stl.Ucgen, []int32, string, string) {
+	if parca < 0 || parca >= len(m.Parcalar) {
+		return nil, nil, "", "parça bulunamadı"
+	}
+	if !m.Parcalar[parca].Kapali {
+		return nil, nil, "", "Bu parça kapalı (watertight) değil: kaburga yanlış tarafa düşebilir, şekle dokunulmadı. Bunun yerine \"Baskıda güçlendir\" kullanın."
+	}
+	if yaricap <= 0 {
+		yaricap = 6
+	}
+	p := m.Parcalar[parca]
+	var kenarlar []int32
+	for _, kk := range analiz.KeskinIcKoseler(m, 120, b) {
+		e := m.Kenarlar[kk.Kenar]
+		if e.U[0] < p.Bas || e.U[0] >= p.Son || m.EkKabukUcgeni(e.U[0]) {
+			continue
+		}
+		orta := m.Tepeler[e.A].Add(m.Tepeler[e.B]).Scale(0.5)
+		if orta.Sub(kok).Len() <= yaricap {
+			kenarlar = append(kenarlar, kk.Kenar)
+		}
+	}
+	if len(kenarlar) == 0 {
+		return nil, nil, "", "Bu noktanın kökünde keskin iç köşe bulunamadı."
+	}
+	if takviyeIzgarasi(m, boyut)(m, kenarlar) {
+		return nil, nil, "", "Bu kökte zaten takviye kaburgası var."
+	}
+	govde := m.Corba(nil)
+	ek, hedef := mesh.TakviyeHedefli(m, kenarlar, boyut)
+	ipucu := append(ekIpuclari(m), hedef...)
+	return append(govde, ek...), ipucu, fmt.Sprintf("Zayıf noktanın köküne %.1f mm bacaklı kaburga eklendi (%d kenar).", boyut, len(kenarlar)), ""
 }
 
 // takviyeIzgarasi, gömülü ek (kaburga) kabuklarının tepelerini ızgaraya koyar; dönen işlev
@@ -486,6 +527,15 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 		ad = "kalinlastirilmis"
 	case "takviye":
 		u, ipucu, aciklama, _ = takviyeUygula(md.m, md.bvhHazirla(), ist.KoseAci, ist.Boyut, ist.Bolgeler, -1)
+		ad = "takviyeli"
+	case "kok-takviye":
+		var hata string
+		u, ipucu, aciklama, hata = kokTakviye(md.m, md.bvhHazirla(), ist.Parca, ist.Kok, ist.Yaricap, ist.Boyut)
+		if hata != "" {
+			md.mu.Unlock()
+			hataYaz(w, http.StatusBadRequest, hata)
+			return
+		}
 		ad = "takviyeli"
 	default:
 		md.mu.Unlock()

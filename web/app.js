@@ -3605,9 +3605,9 @@ function zayifYaz() {
     d.innerHTML = `<div class="yuk-ust"><b>${i + 1}. ${kacis(parcaAdi(z.parca))}</b>${rozet(sev, z.kuvvetN < 60 ? 'yüksek risk' : z.kuvvetN < 150 ? 'orta' : 'düşük')}</div>
       <div class="yuk-not">Ucuna yandan yaklaşık <b>${kgYazi(z.kuvvetN)}</b> yük gelirse kopar (${fmt(z.kuvvetN, 0)} N). ${kacis(z.neden)}.</div>
       <div class="risk-cubuk"><i style="width:${Math.round(z.risk)}%"></i></div>
-      <div class="dugme-satir"><button class="dugme kucuk" data-e="goster">Göster</button><button class="dugme kucuk tehlike" data-e="isaretle">Kırılma olarak işaretle</button></div>`;
+      <div class="dugme-satir"><button class="dugme kucuk" data-e="goster">Göster</button><button class="dugme kucuk birincil" data-e="guclendir">Güçlendir ▾</button></div>`;
     d.querySelector('[data-e=goster]').onclick = (e) => { e.stopPropagation(); zayifGoster(i); };
-    d.querySelector('[data-e=isaretle]').onclick = (e) => { e.stopPropagation(); zayifIsaretle(i); };
+    d.querySelector('[data-e=guclendir]').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); zayifGuclendirMenu(i, r.left, r.bottom + 4); };
     d.onclick = () => zayifGoster(i);
     kap.appendChild(d);
   });
@@ -3701,6 +3701,28 @@ function zayifParlat(i) {
     },
   };
   requestAnimationFrame(adim);
+}
+
+// zayifGuclendirMenu: tek bir zayıf nokta için güçlendirme seçenekleri
+function zayifGuclendirMenu(i, x, y) {
+  const z = durum.zayif[i];
+  if (!z) return;
+  const kapali = durum.model.parcalar[z.parca]?.kapali;
+  const boyut = Math.max(0.6, Math.min(1.5, z.kalinlikMM * 0.6));
+  menuGoster($('baglamMenu'), x, y, [
+    { baslik: `${i + 1}. zayıf nokta`, alt: `${fmt(z.kalinlikMM, 1)} mm kalınlık · ${fmt(z.uzunlukMM, 0)} mm boy` },
+    { ad: 'Baskıda güçlendir (önerilen)', alt: "Şekle dokunmaz: 3MF'te bu bölge %100 dolgu, +2 duvar, yavaş basılır", simge: 'kalkan', eylem: () => zayifIsaretle(i) },
+    { ad: `Köküne ${fmt(boyut, 1)} mm kaburga ekle`, alt: kapali ? 'Şekil değişir: kökteki keskin köşe dolar, çatlak başlangıcı kalkar · Ctrl+Z' : 'Parça kapalı değil (watertight): güvenli değil', simge: 'sihir', devre: !kapali, eylem: () => zayifKokTakviye(i, boyut) },
+    { ad: 'İkisini birden', alt: 'Kaburga + baskıda güçlendirme', simge: 'kupler', devre: !kapali, eylem: async () => { zayifIsaretle(i); await zayifKokTakviye(i, boyut); } },
+    '-',
+    { ad: 'Göster', simge: 'hedef', eylem: () => zayifGoster(i) },
+  ]);
+}
+
+async function zayifKokTakviye(i, boyut) {
+  const z = durum.zayif[i];
+  if (!z) return;
+  await duzenle({ islem: 'kok-takviye', parca: z.parca, kok: z.kok, yaricap: Math.max(3.5, z.kalinlikMM * 1.5 + 2), boyut });
 }
 
 // zayifIsaretle: adayı gerçek kırılma noktası olarak ekler (3MF ayar kutusu, test parçası, yön önerisi kullanır)
