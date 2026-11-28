@@ -87,6 +87,10 @@
     <input type="file" id="dosyaGirdi" accept=".stl,.3mf,.gcode,.gco" hidden>
     <svg class="ik"><use href="#i-ac"/></svg>Aç
   </label>
+  <label class="dugme simgeli" title="Sahneye başka bir STL / 3MF / G-code ekle (Ctrl+I). Dosyalara yazılmaz.">
+    <input type="file" id="ekleGirdi" accept=".stl,.3mf,.gcode,.gco" hidden>
+    <svg class="ik"><use href="#i-arti"/></svg>Ekle
+  </label>
   <button class="dugme birincil simgeli" id="otomatikAc" disabled title="Kalınlaştırma, takviye ve yön önerisini birlikte uygula">
     <svg class="ik"><use href="#i-sihir"/></svg>En sağlam hale getir
   </button>
@@ -492,6 +496,12 @@
         <tr><td>Seç / seçimi kaldır</td><td>Tıkla · boşluğa tıkla · <kbd>Esc</kbd></td></tr>
         <tr><td>Seçime ekle / çıkar</td><td><kbd>Ctrl</kbd>+tık · <kbd>Shift</kbd>+tık (ağaçta da)</td></tr>
         <tr><td>Tümünü seç</td><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
+        <tr><td>Gruptan tek gövde seç</td><td><kbd>Alt</kbd>+tık</td></tr>
+        <tr><th colspan="2">Nesne</th></tr>
+        <tr><td>Sil (dosyaya dokunmaz)</td><td><kbd>Del</kbd></td></tr>
+        <tr><td>Çoğalt</td><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
+        <tr><td>Grupla / grubu çöz</td><td><kbd>Ctrl</kbd>+<kbd>G</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd></td></tr>
+        <tr><td>Obje ekle</td><td><kbd>Ctrl</kbd>+<kbd>I</kbd> · dosyayı pencereye bırak</td></tr>
         <tr><td>Taşı</td><td>Seçili parçaları sürükle · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> (<kbd>Shift</kbd>: 10 mm)</td></tr>
         <tr><td>Tabla üzerinde 90° çevir</td><td><kbd>R</kbd></td></tr>
         <tr><td>Gizle / tümünü göster</td><td><kbd>H</kbd> · <kbd>Alt</kbd>+<kbd>H</kbd></td></tr>

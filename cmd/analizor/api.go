@@ -92,6 +92,8 @@ func (s *sunucu) yonlendirici() http.Handler {
 	mux.HandleFunc("POST /api/model/{id}/yuk-analiz", s.yukAnaliz)
 	mux.HandleFunc("POST /api/model/{id}/duzenle", s.duzenle)
 	mux.HandleFunc("POST /api/model/{id}/otomatik", s.otomatik)
+	mux.HandleFunc("POST /api/model/{id}/nesne", s.nesne)
+	mux.HandleFunc("POST /api/model/{id}/nesne-ekle", s.nesneEkle)
 	mux.HandleFunc("POST /api/model/{id}/rapor", s.raporUret)
 	mux.HandleFunc("GET /api/model/{id}/stl", s.stlIndir)
 	mux.HandleFunc("POST /api/model/{id}/stl", s.stlYerlesimli)
