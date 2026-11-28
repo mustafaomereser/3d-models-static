@@ -461,6 +461,14 @@ func TMFAyarlar(veri []byte) map[string]string {
 				if len(x) > 0 {
 					out[k] = fmt.Sprint(x[0])
 				}
+				// Nokta listeleri (tabla alanı) bütün hâlinde gerekir: "0x0,220x0,220x220,0x220"
+				if k == "printable_area" || k == "bed_exclude_area" {
+					p := make([]string, len(x))
+					for i := range x {
+						p[i] = fmt.Sprint(x[i])
+					}
+					out[k] = strings.Join(p, ",")
+				}
 			case float64, bool:
 				out[k] = fmt.Sprint(x)
 			}

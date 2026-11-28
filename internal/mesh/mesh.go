@@ -5,6 +5,7 @@ package mesh
 
 import (
 	"math"
+	"sync/atomic"
 
 	"fdm-analizor/internal/stl"
 )
@@ -49,6 +50,15 @@ type Mesh struct {
 	Parcalar   []Parca    // üçgenler parçaya göre ardışık sıralıdır
 	Min, Max   Vec3
 	Topo       Topoloji
+
+	// Kabuklar: son düzendeki kabuklar ve üçgen → kabuk eşlemesi (Kur doldurur;
+	// elle kurulan mesh'lerde nil olabilir). Sınırlı parite testleri için.
+	Kabuklar   []KabukBilgi
+	UcgenKabuk []int32
+	izgara     atomic.Pointer[kabukIzgara]
+
+	ekHam    []int32 // KurEk: ham üçgen → hedef ham üçgen (geçici)
+	ekGecici []int32 // weld sonrası: üçgen → hedef üçgen (parcalariKur'a dek)
 }
 
 // Kosegen, sınır kutusunun köşegen uzunluğu.
@@ -62,8 +72,18 @@ func (m *Mesh) Merkez(t int) Vec3 {
 
 // Kur, STL üçgenlerinden mesh oluşturur. tolerans <= 0 ise model
 // boyutuna göre otomatik seçilir.
-func Kur(ham []stl.Ucgen, tolerans float64) *Mesh {
+func Kur(ham []stl.Ucgen, tolerans float64) *Mesh { return KurEk(ham, tolerans, nil) }
+
+// KurEk, Kur gibidir; ekHedef verilirse (len(ham) uzunlukta, -1 = yok) o ham üçgenin
+// ait olduğu kabuk, hedef ham üçgenin bulunduğu gövdeye doğrudan katılır. Takviye
+// kaburgaları için: iç/dış ışın testine girmez, açık (kapalı olmayan) gövdelerde de
+// doğru parçaya bağlanır ve binlerce kaburgada kurulum hızlı kalır.
+func KurEk(ham []stl.Ucgen, tolerans float64, ekHedef []int32) *Mesh {
 	m := &Mesh{}
+	if len(ekHedef) != len(ham) {
+		ekHedef = nil
+	}
+	m.ekHam = ekHedef
 	m.Topo.HamUcgen = len(ham)
 
 	// Sınır kutusu (tolerans seçimi için)
@@ -85,6 +105,7 @@ func Kur(ham []stl.Ucgen, tolerans float64) *Mesh {
 	m.Topo.WeldToleransi = tolerans
 
 	m.weld(ham, tolerans)
+	m.ekHam = nil
 	m.kenarKur()     // geçici: kabukları bulmak için komşuluk
 	m.parcalariKur() // kabuk sınıflandırma, yön düzeltme, parçaya göre sıralama
 	m.normalAlan()
@@ -106,7 +127,15 @@ func (m *Mesh) weld(ham []stl.Ucgen, tol float64) {
 	m.Tepeler = make([]Vec3, 0, len(ham)/2+16)
 	m.Ucgenler = make([][3]int32, 0, len(ham))
 
+	var hamYeni []int32
+	if m.ekHam != nil {
+		hamYeni = make([]int32, len(ham))
+		m.ekGecici = make([]int32, 0, len(ham))
+	}
 	for i := range ham {
+		if hamYeni != nil {
+			hamYeni[i] = -1
+		}
 		var idx [3]int32
 		for k, v := range ham[i].V {
 			p := Vec3{float64(v[0]), float64(v[1]), float64(v[2])}
@@ -125,7 +154,18 @@ func (m *Mesh) weld(ham []stl.Ucgen, tol float64) {
 			m.Topo.DejenereUcgen++
 			continue
 		}
+		if hamYeni != nil {
+			hamYeni[i] = int32(len(m.Ucgenler))
+			m.ekGecici = append(m.ekGecici, m.ekHam[i])
+		}
 		m.Ucgenler = append(m.Ucgenler, idx)
+	}
+	for t, h := range m.ekGecici {
+		if h >= 0 && int(h) < len(hamYeni) {
+			m.ekGecici[t] = hamYeni[h]
+		} else {
+			m.ekGecici[t] = -1
+		}
 	}
 	m.Topo.TepeSayisi = len(m.Tepeler)
 	m.Topo.UcgenSayisi = len(m.Ucgenler)

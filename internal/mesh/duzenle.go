@@ -157,7 +157,15 @@ func corbaYap(ucgenler [][3]int32, p []Vec3) []stl.Ucgen {
 // Üretilen prizmalar ayrı kapalı kabuklardır; yüzeylere 0.05 mm gömülerek
 // dilimleyicide gövdeyle birleşmeleri sağlanır.
 func Takviye(m *Mesh, kenarlar []int32, boyut float64) []stl.Ucgen {
+	u, _ := TakviyeHedefli(m, kenarlar, boyut)
+	return u
+}
+
+// TakviyeHedefli, Takviye gibidir; ayrıca her kaburga üçgeni için bağlı olduğu gövde
+// üçgenini (m'deki indeks, Corba(nil) sırasıyla aynı) döndürür: KurEk'e ipucu olarak verilir.
+func TakviyeHedefli(m *Mesh, kenarlar []int32, boyut float64) ([]stl.Ucgen, []int32) {
 	var out []stl.Ucgen
+	var hedef []int32
 	const gom = 0.05
 	for _, e := range kenarlar {
 		k := m.Kenarlar[e]
@@ -207,9 +215,10 @@ func Takviye(m *Mesh, kenarlar []int32, boyut float64) []stl.Ucgen {
 			}
 			n := p[j].Sub(p[i]).Cross(p[l].Sub(p[i])).Norm()
 			out = append(out, stl.Ucgen{Normal: n.f32(), V: [3][3]float32{p[i].f32(), p[j].f32(), p[l].f32()}})
+			hedef = append(hedef, k.U[0])
 		}
 	}
-	return out
+	return out, hedef
 }
 
 func disTepeMesh(u [3]int32, a, b int32) int32 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -45,6 +46,8 @@ func ozet(md *model) map[string]any {
 		"min":      md.m.Min,
 		"max":      md.m.Max,
 		"parcalar": md.m.Parcalar,
+		"agac":     md.agac,
+		"tabla":    tablaOlcusu(md.ayarlar),
 	}
 }
 
@@ -175,9 +178,16 @@ func (s *sunucu) degerlendir(ctx context.Context, md *model, ist istek) (*degerl
 	if toplam > 0 {
 		d.Kalinlik.InceOran = ince / toplam
 	}
-	d.Ince = analiz.InceBolgeler(m, k.Degerler, ist.Esik)
+	// Bölge listeleri önbellekten (çağıran md.mu'yu tutar): seçim/yön değişiminde yeniden hesaplanmaz
+	if md.inceBolgeOnb == nil || md.inceEsik != ist.Esik {
+		md.inceEsik, md.inceBolgeOnb = ist.Esik, analiz.InceBolgeler(m, k.Degerler, ist.Esik)
+	}
+	d.Ince = md.inceBolgeOnb
 	d.InceToplam = len(d.Ince)
-	d.Kose = analiz.KoseBolgeleri(m, analiz.KeskinIcKoseler(m, ist.KoseAci, md.bvhHazirla()))
+	if md.koseBolgeOnb == nil || md.koseAci != ist.KoseAci {
+		md.koseAci, md.koseBolgeOnb = ist.KoseAci, analiz.KoseBolgeleri(m, analiz.KeskinIcKoseler(m, ist.KoseAci, md.bvhHazirla()))
+	}
+	d.Kose = md.koseBolgeOnb
 	d.KoseToplam = len(d.Kose)
 
 	// Yükler
@@ -271,13 +281,15 @@ type duzenleIstek struct {
 }
 
 // kalinlastirUygula, ince bölgeleri hedef kalınlığa getirir; yeni üçgenler ve açıklama döner.
-func kalinlastirUygula(m *mesh.Mesh, kal []float32, esik, hedef float64, sec []int, koru bool) ([]stl.Ucgen, string, int) {
+// iki: seçim ince duvarların iki yüzünü de içeriyor (tüm bölgeler ya da bir parçanın tümü);
+// o zaman her yüz farkın yarısı kadar itilir.
+func kalinlastirUygula(m *mesh.Mesh, kal []float32, esik, hedef float64, sec []int, koru, iki bool) ([]stl.Ucgen, string, int) {
 	bolgeler := analiz.InceBolgeler(m, kal, esik)
 	secili := seciliIndeksler(len(bolgeler), sec)
 	// Tüm bölgeler seçildiğinde ince duvarın iki yüzü de listededir: her yüz
 	// farkın yarısı kadar itilir ki duvar hedefe ulaşsın (iki katına çıkmasın).
 	bolen := 1.0
-	if len(sec) == 0 && !koru { // korumada dış yüz kıpırdamaz: iç yüz farkın tamamını alır
+	if iki && !koru { // korumada dış yüz kıpırdamaz: iç yüz farkın tamamını alır
 		bolen = 2
 	}
 	var istek []mesh.KalinlastirBolge
@@ -303,18 +315,43 @@ func kalinlastirUygula(m *mesh.Mesh, kal []float32, esik, hedef float64, sec []i
 }
 
 // takviyeUygula, keskin iç köşe bölgelerine üçgen kaburga ekler.
-func takviyeUygula(m *mesh.Mesh, b *mesh.BVH, aci, boyut float64, sec []int) ([]stl.Ucgen, string, int) {
+// takviyeUygula, seçili iç köşelere kaburga ekler; yeni üçgenler, KurEk için ek
+// hedefleri (gövde üçgenleri -1, kaburga üçgenleri bağlandığı gövde üçgeni), açıklama ve sayı döner.
+//
+// sec boşsa yalnız "anlamlı" köşeler alınır: en az 120° kadar keskin ve en az iki
+// bacak boyu uzunlukta (dokulu yüzeylerdeki sığ kıvrımlara kaburga eklenmez);
+// parca >= 0 ise yalnız o parçanın köşeleri.
+func takviyeUygula(m *mesh.Mesh, b *mesh.BVH, aci, boyut float64, sec []int, parca int) ([]stl.Ucgen, []int32, string, int) {
 	bolgeler := analiz.KoseBolgeleri(m, analiz.KeskinIcKoseler(m, aci, b))
-	secili := seciliIndeksler(len(bolgeler), sec)
+	var secili []int
+	if len(sec) > 0 {
+		secili = seciliIndeksler(len(bolgeler), sec)
+	} else {
+		for i, kb := range bolgeler {
+			if kb.MinAci > 120 || kb.UzunlukMM < 2*boyut || len(kb.Kenarlar) == 0 {
+				continue
+			}
+			if parca >= 0 && m.ParcaBul(m.Kenarlar[kb.Kenarlar[0]].U[0]) != parca {
+				continue
+			}
+			secili = append(secili, i)
+		}
+	}
 	var kenarlar []int32
 	for _, i := range secili {
 		kenarlar = append(kenarlar, bolgeler[i].Kenarlar...)
 	}
 	if len(kenarlar) == 0 {
-		return nil, "", 0
+		return nil, nil, "", 0
 	}
-	u := append(m.Corba(nil), mesh.Takviye(m, kenarlar, boyut)...)
-	return u, fmt.Sprintf("%d keskin iç köşe bölgesine (%d kenar) %.1f mm bacaklı üçgen takviye kaburgası eklendi.", len(secili), len(kenarlar), boyut), len(secili)
+	govde := m.Corba(nil)
+	ek, hedef := mesh.TakviyeHedefli(m, kenarlar, boyut)
+	ipucu := make([]int32, len(govde), len(govde)+len(hedef))
+	for i := range ipucu {
+		ipucu[i] = -1
+	}
+	ipucu = append(ipucu, hedef...)
+	return append(govde, ek...), ipucu, fmt.Sprintf("%d keskin iç köşe bölgesine (%d kenar) %.1f mm bacaklı üçgen takviye kaburgası eklendi.", len(secili), len(kenarlar), boyut), len(secili)
 }
 
 func seciliIndeksler(n int, sec []int) []int {
@@ -359,6 +396,7 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 	md.mu.Lock()
 	var (
 		u        []stl.Ucgen
+		ipucu    []int32
 		aciklama string
 		ad       string
 	)
@@ -370,10 +408,10 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 			hataYaz(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		u, aciklama, _ = kalinlastirUygula(md.m, k.Degerler, ist.Esik, ist.Hedef, ist.Bolgeler, ist.Koru)
+		u, aciklama, _ = kalinlastirUygula(md.m, k.Degerler, ist.Esik, ist.Hedef, ist.Bolgeler, ist.Koru, len(ist.Bolgeler) == 0)
 		ad = "kalinlastirilmis"
 	case "takviye":
-		u, aciklama, _ = takviyeUygula(md.m, md.bvhHazirla(), ist.KoseAci, ist.Boyut, ist.Bolgeler)
+		u, ipucu, aciklama, _ = takviyeUygula(md.m, md.bvhHazirla(), ist.KoseAci, ist.Boyut, ist.Bolgeler, -1)
 		ad = "takviyeli"
 	default:
 		md.mu.Unlock()
@@ -385,7 +423,8 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 		hataYaz(w, http.StatusBadRequest, "uygulanacak bölge yok")
 		return
 	}
-	yeni := s.ekle(yeniAd(md.ad, ad), md.bicim, mesh.Kur(u, 0))
+	yeni := s.ekle(yeniAd(md.ad, ad), md.bicim, mesh.KurEk(u, 0, ipucu))
+	yeni.devral(md)
 	log.Printf("düzenleme (%s): %s", ist.Islem, aciklama)
 	oz := ozet(yeni)
 	oz["aciklama"] = analiz.Virgul(aciklama)
@@ -439,6 +478,75 @@ func (s *sunucu) stlIndir(w http.ResponseWriter, r *http.Request) {
 	// ASCII yedek ad + RFC 5987 UTF-8 ad (Türkçe karakterli dosya adları için)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", asciiAd(ad), url.PathEscape(ad)))
 	if err := stl.IkiliYaz(w, md.m.Corba(don), "fdm-analizor"); err != nil {
+		log.Printf("stl yazılamadı: %v", err)
+	}
+}
+
+// stlYerlesimIstek, tabladaki yerleşimle dışa aktarma: her parça için 4×4 dönüşüm
+// (Three.js Matrix4.elements, sütun öncelikli; model → tabla koordinatı).
+type stlYerlesimIstek struct {
+	Parcalar []struct {
+		Indeks int         `json:"indeks"`
+		M      [16]float64 `json:"m"`
+	} `json:"parcalar"`
+}
+
+// stlYerlesimli, arayüzdeki tabla düzenini (parça başına yön ve konum) STL olarak yazar.
+// Yalnız istekte listelenen (görünür) parçalar dahil edilir.
+func (s *sunucu) stlYerlesimli(w http.ResponseWriter, r *http.Request) {
+	md := s.bul(w, r)
+	if md == nil {
+		return
+	}
+	var ist stlYerlesimIstek
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&ist); err != nil {
+		hataYaz(w, http.StatusBadRequest, "istek okunamadı: "+err.Error())
+		return
+	}
+	m := md.m
+	var out []stl.Ucgen
+	for _, p := range ist.Parcalar {
+		if p.Indeks < 0 || p.Indeks >= len(m.Parcalar) {
+			continue
+		}
+		e := p.M
+		don := func(v mesh.Vec3) mesh.Vec3 {
+			return mesh.Vec3{
+				e[0]*v[0] + e[4]*v[1] + e[8]*v[2] + e[12],
+				e[1]*v[0] + e[5]*v[1] + e[9]*v[2] + e[13],
+				e[2]*v[0] + e[6]*v[1] + e[10]*v[2] + e[14],
+			}
+		}
+		pr := m.Parcalar[p.Indeks]
+		for t := pr.Bas; t < pr.Son; t++ {
+			u := m.Ucgenler[t]
+			a, b, c := don(m.Tepeler[u[0]]), don(m.Tepeler[u[1]]), don(m.Tepeler[u[2]])
+			n := b.Sub(a).Cross(c.Sub(a)).Norm()
+			out = append(out, stl.Ucgen{
+				Normal: [3]float32{float32(n[0]), float32(n[1]), float32(n[2])},
+				V: [3][3]float32{
+					{float32(a[0]), float32(a[1]), float32(a[2])},
+					{float32(b[0]), float32(b[1]), float32(b[2])},
+					{float32(c[0]), float32(c[1]), float32(c[2])},
+				},
+			})
+		}
+	}
+	if len(out) == 0 {
+		hataYaz(w, http.StatusBadRequest, "dışa aktarılacak parça yok")
+		return
+	}
+	ek := r.URL.Query().Get("ek")
+	if ek == "" || len(ek) > 24 {
+		ek = "tabla"
+	}
+	ad := yeniAd(md.ad, ek)
+	if !strings.EqualFold(path.Ext(ad), ".stl") {
+		ad = strings.TrimSuffix(ad, path.Ext(ad)) + ".stl"
+	}
+	w.Header().Set("Content-Type", "model/stl")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", asciiAd(ad), url.PathEscape(ad)))
+	if err := stl.IkiliYaz(w, out, "fdm-analizor"); err != nil {
 		log.Printf("stl yazılamadı: %v", err)
 	}
 }
@@ -540,12 +648,28 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 
 	var aciklamalar []string
 	degisti := false
+	// Parça seçiliyse yalnız o parçanın bölgeleri işlenir (diğer parçalar dokunulmadan kalır)
 	if ist.Kalinlastir {
-		if u, a, n := kalinlastirUygula(m, kal, ist.Esik, ist.Hedef, nil, ist.Koru); n > 0 {
-			m = mesh.Kur(u, 0)
-			bvh = nil
-			aciklamalar = append(aciklamalar, a)
-			degisti = true
+		sec, bos := parcaInceBolgeleri(m, kal, ist.Esik, ist.Parca)
+		if bos {
+			aciklamalar = append(aciklamalar, "Bu parçada kalınlaştırılacak ince bölge yok.")
+		} else if u, a, n := kalinlastirUygula(m, kal, ist.Esik, ist.Hedef, sec, ist.Koru, true); n > 0 {
+			// Sonucu doğrula: düzensiz/açık mesh'lerde normal yönünde öteleme katlanma
+			// yaratıp duvarı inceltebilir. İnce alan gerçekten azalmadıysa uygulanmaz.
+			aday := mesh.Kur(u, 0)
+			ab := mesh.BVHKur(aday)
+			ak, err := analiz.Kalinlik(ctx, aday, ab, nil)
+			yp := parcaEsle(m, ist.Parca, aday)
+			once := analiz.InceAlan(m, kal, ist.Esik, ist.Parca)
+			if err == nil && analiz.InceAlan(aday, ak.Degerler, ist.Esik, yp) < once*0.97 {
+				sonra := analiz.InceAlan(aday, ak.Degerler, ist.Esik, yp)
+				m, bvh, kal = aday, ab, ak.Degerler
+				ist.Parca = yp
+				aciklamalar = append(aciklamalar, a, fmt.Sprintf("İnce alan %.0f mm² → %.0f mm².", once, sonra))
+				degisti = true
+			} else {
+				aciklamalar = append(aciklamalar, "Kalınlaştırma bu parçada ince alanı azaltmadı (mesh düzensiz ya da açık; yüzeyler katlanıyor), uygulanmadı. Bu bölgeleri CAD'de kalınlaştırmak gerekir.")
+			}
 		} else {
 			aciklamalar = append(aciklamalar, "Kalınlaştırılacak ince bölge yok.")
 		}
@@ -554,17 +678,20 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		if bvh == nil {
 			bvh = mesh.BVHKur(m)
 		}
-		if u, a, n := takviyeUygula(m, bvh, ist.KoseAci, ist.Boyut, nil); n > 0 {
-			m = mesh.Kur(u, 0)
+		if u, ipucu, a, n := takviyeUygula(m, bvh, ist.KoseAci, ist.Boyut, nil, ist.Parca); n > 0 {
+			eski := m
+			m = mesh.KurEk(u, 0, ipucu)
+			ist.Parca = parcaEsle(eski, ist.Parca, m)
 			aciklamalar = append(aciklamalar, a)
 			degisti = true
 		} else {
-			aciklamalar = append(aciklamalar, "Takviye gerektiren keskin iç köşe yok.")
+			aciklamalar = append(aciklamalar, "Kaburga gerektiren belirgin iç köşe yok (≤ 120° ve en az iki bacak boyu uzunlukta).")
 		}
 	}
 	hedefMd := md
 	if degisti {
 		hedefMd = s.ekle(yeniAd(md.ad, "saglam"), md.bicim, m)
+		hedefMd.devral(md)
 	}
 
 	hedefMd.mu.Lock()
@@ -623,6 +750,7 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 	jsonYaz(w, http.StatusOK, map[string]any{
 		"model":       oz,
 		"degisti":     degisti,
+		"parca":       ist.Parca, // düzenleme parça sırasını değiştirebilir: yeni indeks
 		"baskiYonu":   ist.BaskiYonu,
 		"yonlar":      en,
 		"malzeme":     onerilen,
@@ -670,4 +798,35 @@ func asciiAd(s string) string {
 		}
 	}
 	return string(b)
+}
+
+// parcaInceBolgeleri, parça seçiliyse (p >= 0) o parçadaki ince bölgelerin indekslerini döndürür;
+// p < 0 ise nil (tümü). bos: seçili parçada hiç bölge yok.
+func parcaInceBolgeleri(m *mesh.Mesh, kal []float32, esik float64, p int) (sec []int, bos bool) {
+	if p < 0 || p >= len(m.Parcalar) {
+		return nil, false
+	}
+	for i, b := range analiz.InceBolgeler(m, kal, esik) {
+		if len(b.Ucgenler) > 0 && m.ParcaBul(b.Ucgenler[0]) == p {
+			sec = append(sec, i)
+		}
+	}
+	return sec, len(sec) == 0
+}
+
+// parcaEsle, eski mesh'teki p parçasının yeni mesh'teki karşılığı: sınır kutusu merkezi
+// en yakın parça (düzenleme parça sırasını hacme göre değiştirebilir). p < 0 ise -1.
+func parcaEsle(eski *mesh.Mesh, p int, yeni *mesh.Mesh) int {
+	if p < 0 || p >= len(eski.Parcalar) {
+		return -1
+	}
+	merkez := func(x mesh.Parca) mesh.Vec3 { return x.Min.Add(x.Max).Scale(0.5) }
+	c := merkez(eski.Parcalar[p])
+	en, enD := -1, math.Inf(1)
+	for i, x := range yeni.Parcalar {
+		if d := merkez(x).Sub(c).Len(); d < enD {
+			en, enD = i, d
+		}
+	}
+	return en
 }

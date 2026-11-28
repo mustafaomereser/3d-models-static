@@ -64,14 +64,17 @@
   <button class="dugme hayalet simgeli" id="geriAl" disabled title="Son düzenlemeyi geri al (Ctrl+Z)">
     <svg class="ik"><use href="#i-geri"/></svg>Geri al
   </button>
+  <button class="dugme hayalet simgeli" id="ileriAl" disabled title="Yinele (Ctrl+Y)">
+    <svg class="ik ayna"><use href="#i-geri"/></svg>Yinele
+  </button>
 
   <div class="acilir" id="disaAktarKap">
     <button class="dugme simgeli" id="disaAktar" disabled aria-haspopup="menu">
       <svg class="ik"><use href="#i-indir"/></svg>Dışa aktar<svg class="ik kucuk-ik"><use href="#i-asagi"/></svg>
     </button>
     <div class="menu acilir-menu" id="disaAktarMenu" role="menu" hidden>
-      <button role="menuitem" id="stlIndir"><svg class="ik"><use href="#i-kup"/></svg><span>STL — baskı yönünde<small>Tablaya oturtulmuş, dilimleyiciye hazır</small></span></button>
-      <button role="menuitem" id="stlIndirHam"><svg class="ik"><use href="#i-kup"/></svg><span>STL — özgün yön<small>Düzenlemeler dahil, döndürülmeden</small></span></button>
+      <div id="disaPlakalar"></div>
+      <button role="menuitem" id="stlIndirHam"><svg class="ik"><use href="#i-kup"/></svg><span>STL — dosyadaki konum<small>Tüm parçalar, düzenlemeler dahil, döndürülmeden</small></span></button>
       <div class="menu-ayrac"></div>
       <button role="menuitem" id="raporIndir"><svg class="ik"><use href="#i-rapor"/></svg><span>Analiz raporu (HTML/PDF)<small>Kalınlık, köşe, yük, yön ve öneriler</small></span></button>
     </div>
@@ -310,6 +313,27 @@
     <!-- Baskı Sekmesi Başla -->
     <div class="sekme-icerik" data-sekme="baski" hidden>
 
+      <details class="bolum" open id="kartTabla">
+        <summary><span>Tabla ve plakalar</span><span class="bolum-ozet mono" id="ozetTabla"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Yazıcının baskı alanı. 3MF projesinden okunur; parçalar plakalara bu ölçüye göre sığdırılır, taşan parça kırmızı işaretlenir.</p>
+          <div class="alan">
+            <label for="yaziciSec">Yazıcı</label>
+            <select id="yaziciSec"></select>
+          </div>
+          <div class="uclu-alan">
+            <div class="alan"><label for="tablaW">Genişlik</label><div class="sayi-girdi"><input type="number" id="tablaW" min="20" max="2000" step="1"><span>mm</span></div></div>
+            <div class="alan"><label for="tablaD">Derinlik</label><div class="sayi-girdi"><input type="number" id="tablaD" min="20" max="2000" step="1"><span>mm</span></div></div>
+            <div class="alan"><label for="tablaH">Yükseklik</label><div class="sayi-girdi"><input type="number" id="tablaH" min="10" max="2000" step="1"><span>mm</span></div></div>
+          </div>
+          <div class="dugme-satir">
+            <button class="dugme birincil simgeli" id="plakaSigdir" title="A"><svg class="ik"><use href="#i-izgara"/></svg>Plakalara sığdır</button>
+            <button class="dugme simgeli" id="plakaEkle"><svg class="ik"><use href="#i-arti"/></svg>Plaka ekle</button>
+          </div>
+          <p class="dipnot" id="tablaDurum"></p>
+        </div>
+      </details>
+
       <details class="bolum" open id="kartYon">
         <summary><span>Baskı yönü</span><span class="bolum-ozet mono" id="yonMetin">+Z</span></summary>
         <div class="bolum-govde">
@@ -341,6 +365,14 @@
     <div class="sekme-icerik" data-sekme="duzenle" hidden>
 
       <details class="bolum" open>
+        <summary><span>Otomatik güçlendir</span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Seçili parçanın (seçim yoksa tüm modelin) ince duvarlarını kalınlaştırır, keskin iç köşelerine kaburga ekler, en dayanıklı baskı yönünü ve malzemeyi seçer. Dış ölçü korunur; önce/sonra karşılaştırması gösterilir.</p>
+          <button class="dugme birincil simgeli tam" id="guclendirDugme" disabled><svg class="ik"><use href="#i-sihir"/></svg>Güçlendir…</button>
+        </div>
+      </details>
+
+      <details class="bolum" open>
         <summary><span>İnce duvarı kalınlaştır</span></summary>
         <div class="bolum-govde">
           <p class="aciklama">Yüzey normal yönünde itilir. Dış ölçü korunursa malzeme içe eklenir; geçme yuvalarını kontrol edin.</p>
@@ -366,7 +398,7 @@
           </div>
           <div class="dugme-satir">
             <button class="dugme" id="takviyeSecili" disabled>Seçili köşe</button>
-            <button class="dugme" id="takviyeTumu" disabled>Tüm köşeler</button>
+            <button class="dugme" id="takviyeTumu" disabled title="En az 120° keskin ve iki bacak boyundan uzun köşeler">Tüm belirgin köşeler</button>
           </div>
         </div>
       </details>
@@ -392,7 +424,7 @@
   <span class="sb-oge" id="sbModel"></span>
   <span class="sb-oge" id="sbSecim"></span>
   <span class="bosluk"></span>
-  <span class="sb-oge soluk">Sol: döndür · Orta/sağ sürükle: kaydır · Sağ tık: işlemler</span>
+  <span class="sb-oge soluk">Sol: döndür · Sağ sürükle: kaydır · Seçili parçayı sürükle: taşı · Sağ tık: işlemler · <kbd>?</kbd> kısayollar</span>
   <span class="sb-oge mono">mm</span>
 </footer>
 <!-- Durum Çubuğu Bitir -->
@@ -406,6 +438,7 @@
   <div class="pencere" role="dialog" aria-labelledby="otoBaslik">
     <div class="pencere-ust">
       <h2 id="otoBaslik">En sağlam hale getir</h2>
+      <p id="otoHedefMetin"></p>
       <p>Seçili adımlar sırayla uygulanır ve yeni bir model sürümü oluşur. Geri al ile dönebilirsiniz.</p>
     </div>
     <div id="otoSecenek" class="pencere-govde">
@@ -437,6 +470,37 @@
   </div>
 </div>
 <!-- Otomatik İyileştirme Penceresi Bitir -->
+
+<!-- Kısayollar Penceresi Başla -->
+<div class="pencere-arka" id="kisayolPencere" hidden>
+  <div class="pencere" role="dialog" aria-labelledby="ksBaslik">
+    <div class="pencere-ust"><h2 id="ksBaslik">Klavye kısayolları</h2><p>Bir metin kutusundayken çalışmaz.</p></div>
+    <div class="pencere-govde">
+      <table class="kisayol-tablo">
+        <tr><th colspan="2">Genel</th></tr>
+        <tr><td>Geri al / yinele</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>
+        <tr><td>Model aç</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
+        <tr><td>Dışa aktar</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
+        <tr><td>Bu liste</td><td><kbd>?</kbd> · <kbd>F1</kbd></td></tr>
+        <tr><th colspan="2">Parça</th></tr>
+        <tr><td>Seç / seçimi kaldır</td><td>Tıkla · <kbd>Esc</kbd></td></tr>
+        <tr><td>Taşı</td><td>Seçili parçayı sürükle · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> (<kbd>Shift</kbd>: 10 mm)</td></tr>
+        <tr><td>Tabla üzerinde 90° çevir</td><td><kbd>R</kbd></td></tr>
+        <tr><td>Gizle / tümünü göster</td><td><kbd>H</kbd> · <kbd>Alt</kbd>+<kbd>H</kbd></td></tr>
+        <tr><td>Odaklan</td><td><kbd>F</kbd></td></tr>
+        <tr><td>Güçlendir</td><td><kbd>G</kbd></td></tr>
+        <tr><td>Yön öner</td><td><kbd>P</kbd></td></tr>
+        <tr><td>Plakalara sığdır</td><td><kbd>A</kbd></td></tr>
+        <tr><th colspan="2">Görünüm</th></tr>
+        <tr><td>Düz / kalınlık / sarkma</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td></tr>
+        <tr><td>Kamerayı sıfırla</td><td><kbd>Home</kbd> · <kbd>0</kbd></td></tr>
+        <tr><td>İşlem menüsü</td><td>Sağ tık</td></tr>
+      </table>
+    </div>
+    <div class="pencere-alt"><button class="dugme birincil" id="kisayolKapat">Tamam</button></div>
+  </div>
+</div>
+<!-- Kısayollar Penceresi Bitir -->
 
 <!-- Malzeme Tablosu Penceresi Başla -->
 <div class="pencere-arka" id="malzemePencere" hidden>

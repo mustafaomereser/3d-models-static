@@ -17,6 +17,8 @@ type Yuk struct {
 	Yon     mesh.Vec3  `json:"yon"`    // kuvvet yönü (model koordinatı)
 	Kuvvet  float64    `json:"kuvvet"` // N
 	Kirik   bool       `json:"kirik"`  // kullanıcının gerçekte kırıldığını bildiği nokta (yön önerisinde baskın ağırlık)
+	// Baski, yükün bulunduğu parçanın kendi baskı yönü (parçalar ayrı yönlerde basılabilir); yoksa genel yön
+	Baski *mesh.Vec3 `json:"baskiYonu,omitempty"`
 }
 
 // KirisSonuc, konsol kiriş yaklaşımıyla hesaplanan değerler.
@@ -58,7 +60,12 @@ type YukSonuc struct {
 func YukAnaliz(m *mesh.Mesh, yukler []Yuk, baski mesh.Vec3, mz Malzeme) []YukSonuc {
 	baski = baski.Norm()
 	sonuc := make([]YukSonuc, 0, len(yukler))
+	genel := baski
 	for _, y := range yukler {
+		baski := genel
+		if y.Baski != nil && y.Baski.Len() > 1e-9 {
+			baski = y.Baski.Norm()
+		}
 		r := YukSonuc{Ad: y.Ad, Uyarilar: []string{}}
 		f := y.Yon.Norm()
 		s := f // gerilme yönü

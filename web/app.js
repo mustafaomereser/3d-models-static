@@ -33,8 +33,11 @@ const durum = {
   bekleyenYuk: null,
   seciliInce: -1,
   seciliKose: -1,
-  gecmis: [],           // geri al için önceki model özetleri
+  geri: [],             // geri al adımları (yerleşim anlık görüntüsü ya da önceki model)
+  ileri: [],            // yinele adımları
   duzenlemeler: [],     // uygulanan düzenleme açıklamaları
+  tabla: tablaVarsayilan(), // yazıcı baskı alanı (mm)
+  plakaSayisi: 1,
 };
 // Durum ve DOM Bitir
 
@@ -65,26 +68,105 @@ sahne.add(isik2);
 // Sunucudan gelen tüm koordinatlar (bölgeler, kenarlar, yükler) bu grubun içine eklenir.
 const modelGrup = new THREE.Group();
 sahne.add(modelGrup);
-const yukGrup = new THREE.Group();
-modelGrup.add(yukGrup);
+let yukNesneleri = [];   // yük okları/işaretleri (ilgili parçanın grubunda)
 
-let tabla = null;
-let modelMesh = null;
-let koseCizgi = null;
-const gizliMalzeme = new THREE.MeshBasicMaterial({ visible: false });
-// Seçili parça dışındakiler: soluk, yarı saydam
-const solukMalzeme = new THREE.MeshStandardMaterial({ color: 0x5b6472, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+// === Plakalar Başla ===
+// Her plaka yazıcının baskı alanıdır (w × d, yükseklik h). Plakalar X ekseninde yan yana
+// dizilir; her parçanın bir plakası vardır (durum.yerlesim[i].plaka, 1'den başlar).
+const YAZICILAR = [
+  ['Creality K1 / K1C', 220, 220, 250],
+  ['Creality K1 Max', 300, 300, 300],
+  ['Creality Ender-3 V3', 220, 220, 250],
+  ['Bambu Lab X1 / P1 / A1', 256, 256, 256],
+  ['Bambu Lab A1 mini', 180, 180, 180],
+  ['Prusa MK4', 250, 210, 220],
+  ['Prusa MINI', 180, 180, 180],
+  ['Voron 2.4 (350)', 350, 350, 340],
+];
+const plakaGrup = new THREE.Group();
+sahne.add(plakaGrup);
+let plakaImza = '';
 
-function tablaKur(boyut) {
-  if (tabla) sahne.remove(tabla);
-  const adim = boyut > 400 ? 50 : boyut > 120 ? 10 : 5;
-  const n = Math.ceil(boyut / adim) * 2;
-  tabla = new THREE.GridHelper(n * adim, n, 0x3a4250, 0x232830);
-  tabla.rotation.x = Math.PI / 2;
-  tabla.visible = $('tablaGoster').checked;
-  sahne.add(tabla);
+const plakaAraligi = () => Math.max(30, durum.tabla.w * 0.25);
+const plakaMerkez = (k) => [(k - 1) * (durum.tabla.w + plakaAraligi()), 0];
+
+// plakaBul: tabla düzlemindeki noktanın üstünde olduğu plaka (yoksa 0)
+function plakaBul(x, y) {
+  const { w, d } = durum.tabla;
+  for (let k = 1; k <= durum.plakaSayisi; k++) {
+    const [cx, cy] = plakaMerkez(k);
+    if (Math.abs(x - cx) <= w / 2 + plakaAraligi() / 2 && Math.abs(y - cy) <= d / 2) return k;
+  }
+  return 0;
 }
-tablaKur(200);
+
+function etiketDokusu(metin) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = '600 34px Segoe UI, system-ui, sans-serif';
+  g.fillStyle = '#8a909a';
+  g.textBaseline = 'middle';
+  g.fillText(metin, 4, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// plakalariCiz: plaka sayısı ya da ölçüsü değiştiyse tablaları yeniden kurar
+function plakalariCiz() {
+  kirlet();
+  const { w, d } = durum.tabla;
+  const imza = `${w}x${d}x${durum.plakaSayisi}`;
+  if (imza === plakaImza) return;
+  plakaImza = imza;
+  for (const g of [...plakaGrup.children]) {
+    plakaGrup.remove(g);
+    g.traverse((x) => { x.geometry?.dispose(); x.material?.map?.dispose(); x.material?.dispose(); });
+  }
+  const adim = Math.max(w, d) > 400 ? 50 : 10;
+  for (let k = 1; k <= durum.plakaSayisi; k++) {
+    const [cx, cy] = plakaMerkez(k);
+    const g = new THREE.Group();
+    g.position.set(cx, cy, 0);
+    const zemin = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x1a1c21, transparent: true, opacity: 0.9, depthWrite: false }));
+    zemin.position.z = -0.05;
+    zemin.renderOrder = -2;
+    g.add(zemin);
+    const n = [];
+    for (let x = -w / 2 + adim; x < w / 2 - 1e-6; x += adim) n.push(x, -d / 2, 0, x, d / 2, 0);
+    for (let y = -d / 2 + adim; y < d / 2 - 1e-6; y += adim) n.push(-w / 2, y, 0, w / 2, y, 0);
+    const izgara = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(n, 3)),
+      new THREE.LineBasicMaterial({ color: 0x2a2e36, transparent: true, opacity: 0.9, depthWrite: false }));
+    izgara.renderOrder = -1;
+    g.add(izgara);
+    const kenar = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-w / 2, -d / 2, 0), new THREE.Vector3(w / 2, -d / 2, 0), new THREE.Vector3(w / 2, d / 2, 0), new THREE.Vector3(-w / 2, d / 2, 0),
+    ]), new THREE.LineBasicMaterial({ color: 0x4a505b }));
+    g.add(kenar);
+    // Ön kenarın altında yere yatık etiket
+    const eh = Math.max(w * 0.07, 8);
+    const etiket = new THREE.Mesh(new THREE.PlaneGeometry(eh * 4, eh), new THREE.MeshBasicMaterial({ map: etiketDokusu(`Plaka ${k}`), transparent: true, depthWrite: false }));
+    etiket.position.set(-w / 2 + eh * 2, -d / 2 - eh * 0.75, 0);
+    g.add(etiket);
+    g.userData = { k, kenar };
+    plakaGrup.add(g);
+  }
+  plakaGrup.visible = $('tablaGoster').checked;
+}
+
+// plakaRenkleri: seçili parçanın plakası vurgulu, taşan parçası olan plaka kırmızı
+function plakaRenkleri() {
+  kirlet();
+  const aktif = durum.yerlesim?.[durum.seciliParca]?.plaka;
+  const tasan = new Set((durum.yerlesim || []).filter((y, i) => y.sigmiyor && durum.parcaGorunur[i]).map((y) => y.plaka));
+  for (const g of plakaGrup.children) {
+    const k = g.userData.k;
+    g.userData.kenar.material.color.setHex(tasan.has(k) ? 0xff6369 : k === aktif ? 0x3b9eff : 0x4a505b);
+  }
+}
+// Plakalar Bitir
+
 
 function boyutla() {
   const k = tuval.parentElement.getBoundingClientRect();
@@ -92,15 +174,37 @@ function boyutla() {
   kamera.aspect = k.width / Math.max(k.height, 1);
   kamera.updateProjectionMatrix();
 }
-new ResizeObserver(boyutla).observe(tuval.parentElement);
+new ResizeObserver(() => { boyutla(); kirlet(); }).observe(tuval.parentElement);
 boyutla();
 
+// Sahne yalnız gerektiğinde çizilir: kamera hareket ederken (damping dahil) ya da
+// kirlet() çağrısından sonraki kısa süre içinde. Boştayken GPU/CPU harcanmaz.
+let kirliBitis = 0;
+function kirlet(ms = 250) { kirliBitis = Math.max(kirliBitis, performance.now() + ms); }
+// Kamera hareket ederken çözünürlük düşürülür (CAD programlarındaki gibi); durunca tam
+// kalitede bir kez daha çizilir. Milyonlarca üçgende pan/döndürme akıcı kalır.
+const tamCozunurluk = Math.min(window.devicePixelRatio, 2);
+const hareketCozunurlugu = tamCozunurluk > 1 ? 1 : 0.6;
+let hareketKipi = false, sonHareket = 0;
 function ciz() {
-  kontrol.update();
-  renderer.render(sahne, kamera);
+  const hareket = kontrol.update() || !!tasima;
+  const simdi = performance.now();
+  if (hareket) {
+    sonHareket = simdi;
+    if (!hareketKipi) { hareketKipi = true; renderer.setPixelRatio(hareketCozunurlugu); boyutla(); }
+  } else if (hareketKipi && simdi - sonHareket > 180) {
+    hareketKipi = false;
+    renderer.setPixelRatio(tamCozunurluk);
+    boyutla();
+    kirlet();
+  }
+  if (hareket || simdi < kirliBitis) renderer.render(sahne, kamera);
   requestAnimationFrame(ciz);
 }
 requestAnimationFrame(ciz);
+// Kullanıcı etkileşimi ve pencere değişikliği sonrası çiz
+for (const ad of ['pointerdown', 'pointerup', 'wheel', 'keydown', 'click', 'change', 'input']) window.addEventListener(ad, () => kirlet(400), { capture: true, passive: true });
+window.addEventListener('pointermove', (e) => { if (e.buttons) kirlet(150); }, { capture: true, passive: true });
 // Sahne Kurulumu Bitir
 
 // === Yardımcılar Başla ===
@@ -157,6 +261,9 @@ function geciktir(fn, ms) {
 }
 
 async function jsonAl(url, govde, yontem) {
+  try { return await jsonAlIc(url, govde, yontem); } finally { kirlet(); }
+}
+async function jsonAlIc(url, govde, yontem) {
   const secenek = govde === undefined ? {} : {
     method: yontem || 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -192,7 +299,11 @@ function ortakIstek() {
     esik: durum.esik,
     koseAci: durum.aci,
     parca: durum.seciliParca,
-    yukler: durum.yukler.map((y) => ({ ad: y.ad, uc: y.uc, kok: y.kok, yon: yukYonu(y), kuvvet: y.kuvvet, kirik: !!y.kirik })),
+    // Her yük, bulunduğu parçanın kendi baskı yönüyle değerlendirilir
+    yukler: durum.yukler.map((y) => ({
+      ad: y.ad, uc: y.uc, kok: y.kok, yon: yukYonu(y), kuvvet: y.kuvvet, kirik: !!y.kirik,
+      baskiYonu: durum.yerlesim?.[y.parca ?? parcaBul(y.uc || y.kok)]?.yon,
+    })),
     baskiYonu: durum.baskiYonu,
     malzeme: durum.malzeme,
     kullanimIsi: durum.kullanimIsi,
@@ -244,7 +355,8 @@ function dosyaYukle(dosya) {
     try { j = JSON.parse(xhr.responseText); } catch { j = { hata: xhr.statusText }; }
     if (xhr.status !== 200) { $('yukleniyor').hidden = true; hataGoster(`Yüklenemedi: ${j.hata}`); return; }
     // Yeni dosya: oturum durumunu sıfırla
-    durum.gecmis = [];
+    durum.geri = [];
+    durum.ileri = [];
     durum.duzenlemeler = [];
     durum.yukler = [];
     durum.yukDegerlendirme = null;
@@ -258,6 +370,8 @@ function dosyaYukle(dosya) {
 
 // modelYukle, bir model özetinin geometrisini alıp sahneyi kurar ve analizleri başlatır.
 async function modelYukle(ozet) {
+  // Düzenleme / geri al: yerleşim ve seçim korunur
+  const secDevral = durum.yerlesimDevral ? durum.seciliParca : -1;
   history.replaceState(null, "", `#model=${ozet.id}`);
   try {
     yukGoster('Geometri alınıyor…', null);
@@ -268,6 +382,7 @@ async function modelYukle(ozet) {
   } finally {
     $('yukleniyor').hidden = true;
   }
+  if (secDevral >= 0 && secDevral < durum.model.parcalar.length) parcaSec(secDevral);
   kalinlikCalistir();
   koseleriGetir();
   yukleriCiz();
@@ -278,6 +393,15 @@ async function modelYukle(ozet) {
 // Dosya Yükleme Bitir
 
 // === Model Oluşturma Başla ===
+// Her gövde (parça) ayrı bir Mesh ve kendi Group'unda durur: dilimleyicideki gibi her
+// parçanın kendi baskı yönü ve tabla konumu olur. Grubun yerel koordinatı = model koordinatı;
+// köşe çizgileri, yük okları ve seçim kutusu da ilgili parçanın grubuna eklenir.
+let parcaGruplari = [];
+let parcaMeshleri = [];
+let koseCizgileri = [];
+let anaMalzeme = null;
+const Z = new THREE.Vector3(0, 0, 1);
+
 async function modelAc(ozet) {
   const r = await fetch(`/api/model/${ozet.id}/geometri`);
   if (!r.ok) throw new Error('geometri alınamadı (model sunucu belleğinden düşmüş olabilir)');
@@ -291,6 +415,7 @@ async function modelAc(ozet) {
   const poz = new Float32Array(nt * 9);
   const alan = new Float32Array(nt);
   const nrm = new Float32Array(nt * 3);
+  const nAttr = new Float32Array(nt * 9);
   for (let t = 0; t < nt; t++) {
     const a = indeks[t * 3] * 3, b = indeks[t * 3 + 1] * 3, c = indeks[t * 3 + 2] * 3;
     const o = t * 9;
@@ -302,30 +427,26 @@ async function modelAc(ozet) {
     const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
     const l = Math.hypot(cx, cy, cz);
     alan[t] = 0.5 * l;
-    if (l > 0) { nrm[t * 3] = cx / l; nrm[t * 3 + 1] = cy / l; nrm[t * 3 + 2] = cz / l; }
+    if (l > 0) {
+      const x = cx / l, y = cy / l, z = cz / l;
+      nrm[t * 3] = x; nrm[t * 3 + 1] = y; nrm[t * 3 + 2] = z;
+      // Yüz normalleri doğrudan yazılır (computeVertexNormals milyonlarca üçgende yavaş)
+      nAttr[o] = nAttr[o + 3] = nAttr[o + 6] = x;
+      nAttr[o + 1] = nAttr[o + 4] = nAttr[o + 7] = y;
+      nAttr[o + 2] = nAttr[o + 5] = nAttr[o + 8] = z;
+    }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(poz, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 9), 3));
-  // Yüz normalleri zaten hesaplandı: computeVertexNormals yerine doğrudan yazılır (milyonlarca üçgende hızlı)
-  const nAttr = new Float32Array(nt * 9);
-  for (let t = 0; t < nt; t++) {
-    const x = nrm[t * 3], y = nrm[t * 3 + 1], z = nrm[t * 3 + 2], o = t * 9;
-    nAttr[o] = nAttr[o + 3] = nAttr[o + 6] = x;
-    nAttr[o + 1] = nAttr[o + 4] = nAttr[o + 7] = y;
-    nAttr[o + 2] = nAttr[o + 5] = nAttr[o + 8] = z;
-  }
-  geo.setAttribute('normal', new THREE.BufferAttribute(nAttr, 3));
-  geo.computeBoundingSphere();
 
-  // Parçalar: her parça ayrı grup; gizlenen parça görünmez malzeme alır
-  const parcalar = ozet.parcalar || [];
+  // Parça listesi boşsa tüm model tek parça sayılır
+  if (!ozet.parcalar?.length) {
+    ozet.parcalar = [{ no: 1, bas: 0, son: nt, min: ozet.min, max: ozet.max, hacimMM3: ozet.topo.hacimMM3, ucgenSayisi: nt, kabukSayisi: 1, kapali: ozet.topo.kapali }];
+  }
+  const parcalar = ozet.parcalar;
   const ucgenParca = parcalar.length > 65535 ? new Uint32Array(nt) : new Uint16Array(nt);
-  parcalar.forEach((p, i) => {
-    geo.addGroup(p.bas * 3, (p.son - p.bas) * 3, i);
-    ucgenParca.fill(i, p.bas, p.son);
-  });
+  parcalar.forEach((p, i) => ucgenParca.fill(i, p.bas, p.son));
 
+  const devral = durum.yerlesimDevral;
+  durum.yerlesimDevral = null;
   modelTemizle();
   durum.model = ozet;
   durum.ucgenSayisi = nt;
@@ -335,7 +456,7 @@ async function modelAc(ozet) {
   durum.kalinlik = null;
   durum.tepeKonum = konum;
   durum.ucgenParca = ucgenParca;
-  // Tepe → parça (köşe çizgilerini parçaya göre süzmek için)
+  // Tepe → parça (sınır kutusu, köşe çizgileri ve sarkma için)
   const tepeParca = new Uint16Array(nv);
   for (let t = 0; t < nt; t++) {
     const pi = ucgenParca[t];
@@ -346,16 +467,31 @@ async function modelAc(ozet) {
   durum.seciliParca = -1;
   durum.seciliInce = durum.seciliKose = -1;
 
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide,
+  // Lambert: PBR'a göre piksel başına çok daha ucuz; yüz normalleriyle CAD görünümü için yeterli
+  anaMalzeme = new THREE.MeshLambertMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     wireframe: $('telKafes').checked,
   });
-  modelMesh = new THREE.Mesh(geo, parcalar.length ? parcalar.map(() => mat) : mat);
-  modelMesh.userData.anaMalzeme = mat;
-  modelGrup.add(modelMesh);
+  const renk = new Float32Array(nt * 9);
+  durum.renkDizi = renk;
+  parcalar.forEach((p, i) => {
+    const a = p.bas * 9, b = p.son * 9;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(poz.subarray(a, b), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nAttr.subarray(a, b), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(renk.subarray(a, b), 3));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, anaMalzeme);
+    m.userData.parca = i;
+    const grp = new THREE.Group();
+    grp.add(m);
+    modelGrup.add(grp);
+    parcaGruplari.push(grp);
+    parcaMeshleri.push(m);
+  });
 
-  yonUygula(durum.baskiYonu, false);
+  yerlesimKur(ozet, devral);
   kameraSifirla();
   renkle();
   modelBilgiYaz(ozet);
@@ -368,21 +504,24 @@ async function modelAc(ozet) {
     $('sbModel').textContent = `${tamSayi(nt)} üçgen · ${fmt(x1 - x0, 1)} × ${fmt(y1 - y0, 1)} × ${fmt(z1 - z0, 1)} · ${fmt(ozet.topo.hacimMM3 / 1000, 1)} cm³`;
   }
   secimDurumYaz();
-  for (const id of ['kalinlikDugme', 'yonOner', 'yukEkle', 'kirikIsaretle', 'dusmeHesapla', 'disaAktar', 'otomatikAc']) $(id).disabled = false;
+  for (const id of ['kalinlikDugme', 'yonOner', 'yukEkle', 'kirikIsaretle', 'dusmeHesapla', 'disaAktar', 'otomatikAc', 'guclendirDugme']) $(id).disabled = false;
   profilGetir();
-  $('geriAl').disabled = durum.gecmis.length === 0;
+  geriDurumYaz();
 }
 
 function modelTemizle() {
-  for (const n of [modelMesh, koseCizgi, durum.seciliIsaret]) {
-    if (!n) continue;
-    modelGrup.remove(n);
-    n.geometry?.dispose();
+  isaretTemizle();
+  for (const c of koseCizgileri) { c.parent?.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  for (const g of parcaGruplari) {
+    modelGrup.remove(g);
+    g.traverse((x) => { x.geometry?.dispose(); x.userData.secim?.dispose(); });
   }
-  if (modelMesh) modelMesh.userData.anaMalzeme?.dispose();
-  koseCizgi?.material?.dispose();
-  durum.seciliIsaret?.material?.dispose();
-  modelMesh = koseCizgi = durum.seciliIsaret = null;
+  anaMalzeme?.dispose();
+  parcaGruplari = [];
+  parcaMeshleri = [];
+  koseCizgileri = [];
+  yukNesneleri = [];
+  anaMalzeme = null;
   $('kalinlikOzet').hidden = true;
   $('lejant').hidden = true;
   $('inceBaslik').hidden = true;
@@ -393,20 +532,305 @@ function modelTemizle() {
   for (const id of ['kalinlastirSecili', 'kalinlastirTumu', 'takviyeSecili', 'takviyeTumu']) $(id).disabled = true;
 }
 
+// kameraSifirla: tabladaki görünür parçaların tümünü çerçeveler
 function kameraSifirla() {
+  kirlet();
   if (!durum.model) return;
-  const boy = kosegen(varsayilanYon());
-  modelGrup.updateMatrixWorld(true);
-  // yonUygula sahnedeki (seçili parça ya da tüm model) yüksekliği kaydeder; model XY merkezde, tablada
-  const h = durum.sahneYukseklik ? durum.sahneYukseklik / 2 : boy / 3;
-  kontrol.target.set(0, 0, h);
+  const s = durum.sahneSinir || { x0: -50, x1: 50, y0: -50, y1: 50, h: 50 };
+  const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, h = s.h / 2;
+  const boy = Math.max(Math.hypot(s.x1 - s.x0, s.y1 - s.y0, s.h), 10);
+  kontrol.target.set(cx, cy, h);
   kamera.near = boy / 500;
   kamera.far = boy * 50;
   kamera.updateProjectionMatrix();
-  kamera.position.set(boy * 0.75, -boy * 1.0, h + boy * 0.7);
+  kamera.position.set(cx + boy * 0.75, cy - boy * 1.0, h + boy * 0.7);
   kontrol.update();
 }
 // Model Oluşturma Bitir
+
+// === Tabla Yerleşimi Başla ===
+// durum.yerlesim[i] = { q: model→sahne dönüşü, x, y: sahnedeki merkez, plaka, yon: katman normali (model koord.), kutu, sigmiyor }
+function yerlesimKur(ozet, devral) {
+  const p = ozet.parcalar;
+  // Tabla: projede varsa oradan (yeni dosya), yoksa son kullanılan / varsayılan
+  if (!devral) {
+    if (ozet.tabla) durum.tabla = { w: ozet.tabla.w, d: ozet.tabla.d, h: ozet.tabla.h, ad: ozet.tabla.yazici || 'Projeden' , proje: true };
+    else if (durum.tabla?.proje) durum.tabla = tablaVarsayilan();
+  }
+  durum.projeTabla = ozet.tabla || null;
+  tablaFormYaz();
+
+  if (devral?.length === p.length) {
+    durum.yerlesim = devral.map((o) => ({ q: o.q.clone(), x: o.x, y: o.y, plaka: o.plaka }));
+  } else {
+    // Dosyadaki plaka ataması (3MF) ve plaka içindeki göreli konumlar korunur; her plaka kendi tablasına ortalanır
+    const plaka = p.map(() => 1);
+    for (const n of ozet.agac?.nesneler || []) {
+      for (const i of [...n.parcalar, ...(n.altlar || []).flatMap((a) => a.parcalar)]) plaka[i] = Math.max(1, n.plaka || 1);
+    }
+    durum.yerlesim = p.map((x, i) => ({ q: new THREE.Quaternion(), x: (x.min[0] + x.max[0]) / 2, y: (x.min[1] + x.max[1]) / 2, plaka: plaka[i] }));
+  }
+  durum.plakaSayisi = Math.max(1, ...durum.yerlesim.map((y) => y.plaka), devral ? durum.plakaSayisi || 1 : 1);
+  if (devral?.length !== p.length) {
+    for (let k = 1; k <= durum.plakaSayisi; k++) {
+      const liste = p.map((_, i) => i).filter((i) => durum.yerlesim[i].plaka === k);
+      if (!liste.length) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const i of liste) {
+        x0 = Math.min(x0, p[i].min[0]); y0 = Math.min(y0, p[i].min[1]);
+        x1 = Math.max(x1, p[i].max[0]); y1 = Math.max(y1, p[i].max[1]);
+      }
+      const [cx, cy] = plakaMerkez(k);
+      for (const i of liste) { durum.yerlesim[i].x += cx - (x0 + x1) / 2; durum.yerlesim[i].y += cy - (y0 + y1) / 2; }
+    }
+  }
+  parcalariYerlestir(p.map((_, i) => i));
+  yonDurumYaz();
+}
+
+// parcalariYerlestir: verilen parçaları kendi dönüşleriyle tablaya oturtur (en alt nokta z = 0)
+// ve x,y merkezine taşır. Tüm tepeler tek geçişte taranır.
+function parcalariYerlestir(liste) {
+  kirlet();
+  if (!liste.length) return;
+  const n = durum.model.parcalar.length;
+  const sec = new Uint8Array(n);
+  const sinir = new Float64Array(n * 6);
+  for (const i of liste) {
+    sec[i] = 1;
+    sinir.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], i * 6);
+  }
+  const P = durum.tepeKonum, tp = durum.tepeParca;
+  const m = durum.yerlesim.map((y) => new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(y.q)).elements);
+  for (let v = 0, k = 0; k < P.length; v++, k += 3) {
+    const i = tp[v];
+    if (!sec[i]) continue;
+    const e = m[i], x = P[k], y = P[k + 1], z = P[k + 2];
+    // Matrix3 sütun-öncelikli: sahne = M · model
+    const sx = e[0] * x + e[3] * y + e[6] * z, sy = e[1] * x + e[4] * y + e[7] * z, sz = e[2] * x + e[5] * y + e[8] * z;
+    const o = i * 6;
+    if (sx < sinir[o]) sinir[o] = sx; if (sx > sinir[o + 3]) sinir[o + 3] = sx;
+    if (sy < sinir[o + 1]) sinir[o + 1] = sy; if (sy > sinir[o + 4]) sinir[o + 4] = sy;
+    if (sz < sinir[o + 2]) sinir[o + 2] = sz; if (sz > sinir[o + 5]) sinir[o + 5] = sz;
+  }
+  for (const i of liste) {
+    const y = durum.yerlesim[i], o = i * 6, g = parcaGruplari[i];
+    let [x0, y0, z0, x1, y1, z1] = sinir.subarray(o, o + 6);
+    if (!isFinite(x0)) { x0 = y0 = z0 = x1 = y1 = z1 = 0; }
+    g.quaternion.copy(y.q);
+    g.position.set(y.x - (x0 + x1) / 2, y.y - (y0 + y1) / 2, -z0);
+    y.kutu = { w: x1 - x0, d: y1 - y0, h: z1 - z0 };
+    const u = Z.clone().applyQuaternion(y.q.clone().invert());
+    y.yon = [u.x, u.y, u.z].map((a) => (Math.abs(a) < 1e-9 ? 0 : a));
+  }
+  tablaGuncelle();
+}
+
+// tablaGuncelle: plakaları çizer, her parçanın plakasına sığıp sığmadığını denetler,
+// kamera için sahne sınırını hesaplar.
+function tablaGuncelle() {
+  if (!durum.yerlesim) return;
+  plakalariCiz();
+  const { w: W, d: D, h: H } = durum.tabla;
+  const tol = 0.05;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, h = 0, imza = '';
+  durum.yerlesim.forEach((y, i) => {
+    if (!y.kutu) return;
+    const [cx, cy] = plakaMerkez(y.plaka);
+    const disari = Math.abs(y.x - cx) + y.kutu.w / 2 > W / 2 + tol || Math.abs(y.y - cy) + y.kutu.d / 2 > D / 2 + tol;
+    const sigar = (y.kutu.w <= W + tol && y.kutu.d <= D + tol) || (y.kutu.d <= W + tol && y.kutu.w <= D + tol);
+    const sigmazAlan = !sigar;
+    y.sigmiyor = y.kutu.h > H + tol ? `${fmt(y.kutu.h, 0)} mm yükseklik tabla sınırını (${fmt(H, 0)} mm) aşıyor`
+      : sigmazAlan ? `${fmt(y.kutu.w, 0)} × ${fmt(y.kutu.d, 0)} mm, ${fmt(W, 0)} × ${fmt(D, 0)} tablaya sığmaz`
+      : disari ? 'tablanın dışına taşıyor' : '';
+    imza += y.sigmiyor ? i + ',' : '';
+    if (!durum.parcaGorunur[i]) return;
+    x0 = Math.min(x0, y.x - y.kutu.w / 2); x1 = Math.max(x1, y.x + y.kutu.w / 2);
+    y0 = Math.min(y0, y.y - y.kutu.d / 2); y1 = Math.max(y1, y.y + y.kutu.d / 2);
+    h = Math.max(h, y.kutu.h);
+  });
+  // Plakalar da kadraja dahil
+  const [ax] = plakaMerkez(1), [bx] = plakaMerkez(durum.plakaSayisi);
+  x0 = Math.min(x0, ax - W / 2); x1 = Math.max(x1, bx + W / 2);
+  y0 = Math.min(y0, -D / 2); y1 = Math.max(y1, D / 2);
+  durum.sahneSinir = { x0, x1, y0, y1, h: Math.max(h, 10) };
+  plakaRenkleri();
+  if (imza !== tablaGuncelle.imza) { tablaGuncelle.imza = imza; if (durum.model) parcaListeYaz(); }
+  tablaDurumYaz();
+}
+
+// plakalaraSigdir: parçaları plakalarına raf düzeniyle dizer; sığmayanlar sonraki plakaya,
+// o da yetmezse yeni plakalara aktarılır. Tek plaka verilirse yalnız o (taşanlar yeni plakaya).
+function plakalaraSigdir(tek) {
+  if (!durum.model) return;
+  kaydet('Plakalara sığdır');
+  const { w: W, d: D } = durum.tabla;
+  const kenar = 3, bosluk = 4;
+  const kW = W - 2 * kenar, kD = D - 2 * kenar; // kullanılabilir alan
+  const gorunur = (i) => durum.parcaGorunur[i];
+  const sira = tek ? [tek] : Array.from({ length: durum.plakaSayisi }, (_, k) => k + 1);
+  const degisen = [];
+  let tasan = [], sigmayan = 0;
+  const yerlestir = (liste, k) => {
+    // Gerekirse 90° çevir: yalnız döndürülünce sığıyorsa ya da daha az yer kaplıyorsa
+    for (const i of liste) {
+      const y = durum.yerlesim[i];
+      if ((y.kutu.w > kW || y.kutu.d > kD) && y.kutu.d <= kW && y.kutu.w <= kD) {
+        y.q.premultiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.PI / 2));
+        parcalariYerlestir([i]);
+      }
+    }
+    liste.sort((a, b) => durum.yerlesim[b].kutu.d - durum.yerlesim[a].kutu.d || durum.yerlesim[b].kutu.w - durum.yerlesim[a].kutu.w);
+    const [cx, cy] = plakaMerkez(k);
+    const kalan = [];
+    // Önce raflar (satırlar) yerel koordinatta kurulur, sonra bütün blok ve her satır
+    // plakanın ortasına hizalanır: kenarlardaki parçalar (tabla ısısı/hava akımı) daha kötü basılır.
+    const satirlar = [];
+    let satir = null, yy = 0;
+    for (const i of liste) {
+      const y = durum.yerlesim[i], { w, d } = y.kutu;
+      if (w > kW || d > kD) {
+        // Boş tablaya bile sığmaz: plakasında ortalanır ve işaretli kalır
+        if (!satirlar.length || tek) { y.plaka = k; y.x = cx; y.y = cy; degisen.push(i); sigmayan++; } else kalan.push(i);
+        continue;
+      }
+      if (!satir || satir.w + bosluk + w > kW) {
+        const yeniY = satir ? yy + satir.d + bosluk : 0;
+        if (yeniY + d > kD) { kalan.push(i); continue; }
+        if (satir) yy = yeniY;
+        satir = { y: yy, w: -bosluk, d: 0, parcalar: [] };
+        satirlar.push(satir);
+      }
+      if (satir.y + d > kD) { kalan.push(i); continue; }
+      satir.parcalar.push({ i, x: satir.w + bosluk + w / 2, d });
+      satir.w += bosluk + w;
+      satir.d = Math.max(satir.d, d);
+    }
+    const blokD = satirlar.length ? satirlar[satirlar.length - 1].y + satirlar[satirlar.length - 1].d : 0;
+    for (const sr of satirlar) {
+      const ox = cx - sr.w / 2;                   // satır yatayda ortada
+      const oy = cy + blokD / 2 - sr.y;           // blok dikeyde ortada (arka satır +Y)
+      for (const p of sr.parcalar) {
+        const y = durum.yerlesim[p.i];
+        y.plaka = k;
+        y.x = ox + p.x;
+        y.y = oy - sr.d / 2;                      // satır içinde dikey ortalı
+        degisen.push(p.i);
+      }
+    }
+    return kalan;
+  };
+  for (const k of sira) {
+    const liste = [...tasan, ...durum.yerlesim.map((_, i) => i).filter((i) => gorunur(i) && durum.yerlesim[i].plaka === k && !tasan.includes(i))];
+    tasan = yerlestir(liste, k);
+  }
+  // Taşanlar için yeni plakalar
+  let guvenlik = 50;
+  while (tasan.length && guvenlik--) {
+    durum.plakaSayisi++;
+    const once = tasan.length;
+    tasan = yerlestir(tasan, durum.plakaSayisi);
+    if (tasan.length === once) break;
+  }
+  // Sondaki boş plakaları kaldır
+  while (durum.plakaSayisi > 1 && !durum.yerlesim.some((y) => y.plaka === durum.plakaSayisi)) durum.plakaSayisi--;
+  parcalariYerlestir(degisen);
+  kameraSifirla();
+  const plakalar = new Set(degisen.map((i) => durum.yerlesim[i].plaka)).size;
+  bilgiGoster(`${degisen.length} parça ${plakalar} plakaya yerleştirildi${sigmayan ? `; ${sigmayan} parça ${fmt(W, 0)} × ${fmt(D, 0)} tablaya hiçbir yönde sığmıyor` : ''}.`);
+}
+
+// plakayaTasi: parçayı başka bir plakaya (k > plakaSayisi ise yeni plakaya) götürür ve ortalar
+function plakayaTasi(i, k) {
+  kaydet('Plakaya taşı');
+  if (k > durum.plakaSayisi) durum.plakaSayisi = k;
+  const y = durum.yerlesim[i];
+  [y.x, y.y] = plakaMerkez(k);
+  y.plaka = k;
+  parcalariYerlestir([i]);
+  kameraSifirla();
+}
+
+// parcaTasi: parçayı tabla düzleminde dx, dy kadar kaydırır (dönüş ve yükseklik değişmez)
+function parcaTasi(i, dx, dy) {
+  kirlet();
+  const y = durum.yerlesim[i], g = parcaGruplari[i];
+  y.x += dx; y.y += dy;
+  g.position.x += dx; g.position.y += dy;
+}
+
+// plakaOdaklan: kamerayı bir plakanın üstüne getirir
+function plakaOdaklan(k) {
+  const [cx, cy] = plakaMerkez(k);
+  const { w, d } = durum.tabla;
+  const boy = Math.hypot(w, d);
+  kontrol.target.set(cx, cy, 10);
+  kamera.position.set(cx + boy * 0.6, cy - boy * 0.85, boy * 0.65);
+  kontrol.update();
+}
+// Tabla Yerleşimi Bitir
+
+// === Tabla Ayarı Başla ===
+function tablaVarsayilan() {
+  try {
+    const t = JSON.parse(localStorage.getItem('tabla') || 'null');
+    if (t?.w > 0 && t?.d > 0 && t?.h > 0) return t;
+  } catch { /* yok say */ }
+  return { w: 256, d: 256, h: 256, ad: 'Bambu Lab X1 / P1 / A1' };
+}
+
+function tablaFormYaz() {
+  const s = $('yaziciSec'), t = durum.tabla, pt = durum.projeTabla;
+  const secenekler = [];
+  if (pt) secenekler.push(['proje', `Projeden: ${pt.yazici || 'yazıcı'} (${fmt(pt.w, 0)} × ${fmt(pt.d, 0)} × ${fmt(pt.h, 0)})`]);
+  YAZICILAR.forEach(([ad, w, d, h], i) => secenekler.push([`y${i}`, `${ad} — ${w} × ${d} × ${h}`]));
+  secenekler.push(['ozel', 'Özel ölçü']);
+  s.innerHTML = secenekler.map(([v, m]) => `<option value="${v}">${kacis(m)}</option>`).join('');
+  let deger = 'ozel';
+  if (t.proje && pt) deger = 'proje';
+  else {
+    const i = YAZICILAR.findIndex(([ad, w, d, h]) => w === t.w && d === t.d && h === t.h && ad === t.ad);
+    if (i >= 0) deger = `y${i}`;
+  }
+  s.value = deger;
+  $('tablaW').value = t.w; $('tablaD').value = t.d; $('tablaH').value = t.h;
+  $('ozetTabla').textContent = `${fmt(t.w, 0)} × ${fmt(t.d, 0)} × ${fmt(t.h, 0)}`;
+}
+
+function tablaAyarla(t) {
+  kaydet('Tabla ölçüsü');
+  durum.tabla = t;
+  if (!t.proje) localStorage.setItem('tabla', JSON.stringify(t));
+  tablaFormYaz();
+  if (durum.model) { tablaGuncelle(); kameraSifirla(); }
+}
+
+$('yaziciSec').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v === 'proje' && durum.projeTabla) {
+    const p = durum.projeTabla;
+    tablaAyarla({ w: p.w, d: p.d, h: p.h, ad: p.yazici || 'Projeden', proje: true });
+  } else if (v.startsWith('y')) {
+    const [ad, w, d, h] = YAZICILAR[+v.slice(1)];
+    tablaAyarla({ w, d, h, ad });
+  }
+});
+for (const id of ['tablaW', 'tablaD', 'tablaH']) {
+  $(id).addEventListener('change', () => {
+    const w = Number($('tablaW').value), d = Number($('tablaD').value), h = Number($('tablaH').value);
+    if (w >= 20 && d >= 20 && h >= 10) tablaAyarla({ w, d, h, ad: 'Özel' });
+    else tablaFormYaz();
+  });
+}
+$('plakaSigdir').addEventListener('click', () => plakalaraSigdir());
+$('plakaEkle').addEventListener('click', () => { kaydet('Plaka ekle'); durum.plakaSayisi++; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); });
+
+function tablaDurumYaz() {
+  const tasan = durum.yerlesim.filter((y, i) => y.sigmiyor && durum.parcaGorunur[i]).length;
+  $('tablaDurum').innerHTML = `${durum.plakaSayisi} plaka · ${durum.yerlesim.length} parça` +
+    (tasan ? ` · <span class="kirmizi-metin">${tasan} parça tablaya sığmıyor / taşıyor</span>` : ' · <span class="iyi-metin">hepsi tablada</span>');
+}
+// Tabla Ayarı Bitir
 
 // === Model Bilgi ve Parçalar Başla ===
 function modelBilgiYaz(o) {
@@ -415,9 +839,9 @@ function modelBilgiYaz(o) {
   const satirlar = [
     ['Biçim', { ikili: 'İkili STL', ascii: 'ASCII STL', '3mf': '3MF' }[o.bicim] || o.bicim],
     ['Üçgen', tamSayi(t.ucgenSayisi)],
-    ['Boyut', `${fmt(x1 - x0, 1)} × ${fmt(y1 - y0, 1)} × ${fmt(z1 - z0, 1)} mm`],
+    ['Boyut', `${fmt(x1 - x0, 0)} × ${fmt(y1 - y0, 0)} × ${fmt(z1 - z0, 0)} mm`],
     ['Hacim', `${fmt(t.hacimMM3 / 1000, 2)} cm³`],
-    ['Parça / kabuk', `${t.parcaSayisi} / ${t.kabukSayisi}`],
+    ['Gövde / kabuk', `${t.parcaSayisi} / ${t.kabukSayisi}`],
     ['Kapalı (watertight)', t.kapali ? '<span class="rozet iyi">Evet</span>' : '<span class="rozet kotu">Hayır</span>'],
   ];
   if (!t.kapali) {
@@ -436,55 +860,177 @@ function modelBilgiYaz(o) {
   if (t.dejenereUcgen > 0) u.push(['bilgi-not', `${tamSayi(t.dejenereUcgen)} dejenere üçgen atıldı.`]);
   if (t.kabukSayisi > t.parcaSayisi) u.push(['bilgi-not', `${t.kabukSayisi - t.parcaSayisi} iç boşluk / gömülü kabuk ilgili parçaya bağlandı.`]);
   $('modelUyari').innerHTML = u.map((x) => Array.isArray(x) ? `<li class="${x[0]}">${x[1]}</li>` : `<li>${x}</li>`).join('');
+  // Kök ve plakalar açık başlar; nesneler kapalı
+  durum.agacAcik = new Set(['k', ...Array.from({ length: 32 }, (_, i) => `pl${i + 1}`)]);
   parcaListeYaz();
 }
 
 const simge = (ad, sinif = '') => `<svg class="ik ${sinif}"><use href="#i-${ad}"/></svg>`;
 
+// parcaAdi: gövdenin ağaçtaki adı (nesne / alt parça adı; birden çok gövdesi varsa "Gövde k")
+function parcaAdi(i) {
+  return durum.parcaAdlari?.[i] || `Parça ${i + 1}`;
+}
+
+// agacDugumleri: Model → Plaka → nesne (→ alt parça) → gövde ağacını kurar. Nesne yapısı
+// sunucudan (3MF) gelir; plaka ataması kullanıcının yerleşimidir (parça başka plakaya taşınabilir).
+// Düğüm: { anahtar, ad, simge, parcalar, cocuklar, plaka? } — yaprak: { anahtar, parca, ad }
+function agacDugumleri() {
+  const m = durum.model, p = m.parcalar;
+  const adlar = p.map((_, i) => `Parça ${i + 1}`);
+  const yaprak = (i, ad) => { adlar[i] = ad; return { anahtar: `p${i}`, parca: i, ad }; };
+  const grup = (anahtar, ad, ikon, cocuklar, ek = {}) => ({ anahtar, ad, simge: ikon, cocuklar, parcalar: cocuklar.flatMap((c) => c.parca != null ? [c.parca] : c.parcalar), ...ek });
+  const kume = (anahtar, ad, ikon, govdeler) => govdeler.length === 1
+    ? yaprak(govdeler[0], ad)
+    : grup(anahtar, ad, ikon, govdeler.map((g, k) => yaprak(g, `${ad} · gövde ${k + 1}`)));
+
+  let nesneler;
+  const a = m.agac;
+  if (a?.nesneler?.length) {
+    const nesneDugum = (n, ni) => {
+      if (!n.altlar?.length) return kume(`n${ni}`, n.ad, 'kupler', n.parcalar);
+      const cocuklar = [];
+      if (n.parcalar.length) cocuklar.push(kume(`n${ni}g`, n.ad, 'kup', n.parcalar));
+      n.altlar.forEach((alt, ai) => { if (alt.parcalar.length) cocuklar.push(kume(`n${ni}a${ai}`, alt.ad, 'kup', alt.parcalar)); });
+      if (cocuklar.length > 1) return grup(`n${ni}`, n.ad, 'kupler', cocuklar);
+      const c = cocuklar[0];
+      return c.parca != null ? yaprak(c.parca, n.ad) : { ...c, ad: n.ad, anahtar: `n${ni}` };
+    };
+    nesneler = a.nesneler.filter((n) => n.parcalar.length || n.altlar?.some((x) => x.parcalar.length)).map(nesneDugum);
+  } else {
+    nesneler = p.map((_, i) => yaprak(i, `Parça ${i + 1}`));
+  }
+  durum.parcaAdlari = adlar;
+
+  // Plakaya göre buda: düğümün yalnız o plakadaki gövdeleri kalır
+  const buda = (d, k) => {
+    if (d.parca != null) return durum.yerlesim[d.parca].plaka === k ? d : null;
+    const c = d.cocuklar.map((x) => buda(x, k)).filter(Boolean);
+    if (!c.length) return null;
+    return grup(`${d.anahtar}@${k}`, d.ad, d.simge, c);
+  };
+  const plakalar = [];
+  for (let k = 1; k <= durum.plakaSayisi; k++) {
+    plakalar.push(grup(`pl${k}`, `Plaka ${k}`, 'izgara', nesneler.map((d) => buda(d, k)).filter(Boolean), { plaka: k }));
+  }
+  return grup('k', m.ad || 'Model', 'ac', plakalar);
+}
+
 function parcaListeYaz() {
   const p = durum.model?.parcalar || [];
-  $('parcaBaslik').textContent = p.length ? `${p.length}` : '';
+  $('parcaBaslik').textContent = p.length ? `${p.length} gövde` : '';
   const ol = $('parcaListe');
   ol.innerHTML = '';
-  if (!p.length) { ol.innerHTML = '<li class="agac-bos">Model yok</li>'; return; }
-  if (p.length > 1) {
-    const tumu = document.createElement('li');
-    tumu.className = 'tumu';
-    tumu.innerHTML = `${simge('kupler')}<span class="ad">${kacis(durum.model.ad || 'Tüm plaka')}</span><span class="yan">tümü</span>`;
-    tumu.classList.toggle('secili', durum.seciliParca < 0);
-    tumu.onclick = () => parcaSec(-1);
-    tumu.oncontextmenu = (e) => { e.preventDefault(); baglamMenuAc(e.clientX, e.clientY, null); };
-    ol.appendChild(tumu);
-  }
-  p.forEach((x, i) => {
+  if (!p.length || !durum.yerlesim) { ol.innerHTML = '<li class="agac-bos">Model yok</li>'; return; }
+  const acik = durum.agacAcik || (durum.agacAcik = new Set(['k']));
+  const kok = agacDugumleri();
+  // Seçili gövdenin üst düğümleri açık olsun
+  const yolBul = (d, yol) => {
+    if (d.parca === durum.seciliParca) return yol;
+    for (const c of d.cocuklar || []) { const r = yolBul(c, [...yol, d.anahtar]); if (r) return r; }
+    return null;
+  };
+  if (durum.seciliParca >= 0) for (const k of yolBul(kok, []) || []) acik.add(k);
+
+  const satir = (d, derinlik) => {
     const li = document.createElement('li');
-    li.classList.toggle('secili', durum.seciliParca === i || p.length === 1);
-    li.classList.toggle('gizli', !durum.parcaGorunur[i]);
-    const [a, b] = [x.min, x.max];
-    li.title = `${fmt(b[0] - a[0], 1)} × ${fmt(b[1] - a[1], 1)} × ${fmt(b[2] - a[2], 1)} mm · ${tamSayi(x.ucgenSayisi)} üçgen${x.kabukSayisi > 1 ? ` · ${x.kabukSayisi} kabuk` : ''}`;
-    li.innerHTML = `${simge('kup')}<span class="ad">Parça ${x.no}${x.kapali ? '' : ' <span class="rozet orta">açık</span>'}</span>` +
-      `<span class="yan">${fmt(x.hacimMM3 / 1000, 1)} cm³</span>` +
-      `<button class="goz" title="Göster / gizle (H)">${simge(durum.parcaGorunur[i] ? 'goz' : 'goz-kapali')}</button>`;
-    li.querySelector('.goz').onclick = (e) => { e.stopPropagation(); parcaGizle(i, durum.parcaGorunur[i]); };
-    li.onclick = () => parcaSec(i);
-    li.oncontextmenu = (e) => { e.preventDefault(); if (durum.seciliParca !== i) parcaSec(i); baglamMenuAc(e.clientX, e.clientY, { parca: i }); };
+    li.style.setProperty('--girinti', `${derinlik * 14}px`);
+    const yaprakMi = d.parca != null;
+    const govdeler = yaprakMi ? [d.parca] : d.parcalar;
+    const gorunen = govdeler.filter((i) => durum.parcaGorunur[i]).length;
+    const acikMi = acik.has(d.anahtar);
+    const bos = !yaprakMi && !govdeler.length;
+    li.classList.toggle('gizli', gorunen === 0 && !bos);
+    li.classList.toggle('secili', yaprakMi ? durum.seciliParca === d.parca : (d.anahtar === 'k' && durum.seciliParca < 0));
+    let yan, rozet = '';
+    if (yaprakMi) {
+      const x = p[d.parca], y = durum.yerlesim[d.parca];
+      yan = `${fmt(x.hacimMM3 / 1000, 1)} cm³`;
+      const [a, b] = [x.min, x.max];
+      li.title = `Parça ${x.no} · ${fmt(b[0] - a[0], 1)} × ${fmt(b[1] - a[1], 1)} × ${fmt(b[2] - a[2], 1)} mm · ${tamSayi(x.ucgenSayisi)} üçgen${x.kabukSayisi > 1 ? ` · ${x.kabukSayisi} kabuk` : ''}${y.sigmiyor ? ` · ${y.sigmiyor}` : ''}`;
+      if (y.sigmiyor) rozet = ' <span class="rozet kotu" title="' + kacis(y.sigmiyor) + '">taşıyor</span>';
+      else if (!x.kapali) rozet = ' <span class="rozet orta" title="Mesh kapalı değil">açık</span>';
+    } else {
+      yan = bos ? 'boş' : `${govdeler.length}`;
+      if (d.plaka && govdeler.some((i) => durum.yerlesim[i].sigmiyor && durum.parcaGorunur[i])) rozet = ' <span class="rozet kotu">taşan var</span>';
+    }
+    li.innerHTML =
+      `<span class="ok ${yaprakMi || bos ? 'yok' : acikMi ? 'acik' : ''}">${yaprakMi || bos ? '' : simge('asagi')}</span>` +
+      `${simge(yaprakMi ? 'kup' : d.simge)}<span class="ad">${kacis(d.ad)}${rozet}</span>` +
+      `<span class="yan">${yan}</span>` +
+      (bos ? '<span></span>' : `<button class="goz" title="Göster / gizle">${simge(gorunen ? 'goz' : 'goz-kapali')}</button>`);
+    li.querySelector('.goz')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const goster = gorunen === 0;
+      kaydet(goster ? 'Göster' : 'Gizle');
+      for (const i of govdeler) durum.parcaGorunur[i] = goster;
+      if (!goster && govdeler.includes(durum.seciliParca)) parcaSec(-1);
+      parcaGorunurluk();
+      parcaListeYaz();
+    });
+    li.querySelector('.ok').onclick = (e) => {
+      if (yaprakMi || bos) return;
+      e.stopPropagation();
+      acikMi ? acik.delete(d.anahtar) : acik.add(d.anahtar);
+      parcaListeYaz();
+    };
+    li.onclick = () => {
+      if (yaprakMi) parcaSec(d.parca);
+      else if (d.anahtar === 'k') parcaSec(-1);
+      else if (!bos) { acikMi ? acik.delete(d.anahtar) : acik.add(d.anahtar); parcaListeYaz(); }
+    };
+    li.ondblclick = () => { if (yaprakMi) parcaOdaklan(d.parca); else if (d.plaka) plakaOdaklan(d.plaka); };
+    li.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (yaprakMi) { if (durum.seciliParca !== d.parca) parcaSec(d.parca); baglamMenuAc(e.clientX, e.clientY, { parca: d.parca }); }
+      else grupMenuAc(e.clientX, e.clientY, d);
+    };
     ol.appendChild(li);
-  });
+    if (!yaprakMi && acikMi) for (const c of d.cocuklar) satir(c, derinlik + 1);
+  };
+  satir(kok, 0);
+}
+
+// grupMenuAc: ağaçtaki model / plaka / nesne düğümü için menü
+function grupMenuAc(x, y, d) {
+  const o = [{ baslik: d.ad, alt: d.parcalar.length ? `${d.parcalar.length} gövde` : 'boş plaka' }];
+  const goster = (secim) => { kaydet('Yalnız bunları göster'); durum.parcaGorunur = durum.parcaGorunur.map((_, i) => secim.includes(i)); parcaGorunurluk(); parcaListeYaz(); };
+  if (d.parcalar.length) {
+    o.push({ ad: 'Yalnız bunları göster', simge: 'yalniz', eylem: () => goster(d.parcalar) });
+    o.push({ ad: 'Gizle', simge: 'goz-kapali', eylem: () => { kaydet('Gizle'); for (const i of d.parcalar) durum.parcaGorunur[i] = false; parcaGorunurluk(); parcaListeYaz(); } });
+  }
+  if (durum.parcaGorunur.some((g) => !g)) o.push({ ad: 'Tümünü göster', simge: 'goz', kisayol: 'Alt+H', eylem: tumunuGoster });
+  if (d.plaka) {
+    const k = d.plaka;
+    o.push('-', { grup: `Plaka ${k}` });
+    o.push({ ad: 'Bu plakayı düzenle', alt: 'Parçaları tablaya sığdır; taşanlar yeni plakaya', simge: 'izgara', eylem: () => plakalaraSigdir(k) });
+    o.push({ ad: 'Plakaya odaklan', simge: 'hedef', eylem: () => plakaOdaklan(k) });
+    if (d.parcalar.length) o.push({ ad: `Plaka ${k} → STL indir`, alt: 'Tabladaki yerleşimiyle, dilimleyiciye hazır', simge: 'indir', eylem: () => plakaStlIndir(k) });
+    if (!d.parcalar.length && k === durum.plakaSayisi && k > 1) o.push({ ad: 'Boş plakayı kaldır', simge: 'carpi', eylem: () => { kaydet('Plaka kaldır'); durum.plakaSayisi--; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); } });
+  } else {
+    o.push('-', { ad: 'Tüm plakalara sığdır', alt: `${fmt(durum.tabla.w, 0)} × ${fmt(durum.tabla.d, 0)} mm tablaya göre`, simge: 'izgara', kisayol: 'A', eylem: () => plakalaraSigdir() });
+    o.push({ ad: 'Yeni boş plaka ekle', simge: 'arti', eylem: () => { kaydet('Plaka ekle'); durum.plakaSayisi++; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); } });
+  }
+  menuGoster($('baglamMenu'), x, y, o);
 }
 
 function parcaGizle(i, gizle) {
+  kaydet(gizle ? 'Gizle' : 'Göster');
   durum.parcaGorunur[i] = !gizle;
+  if (gizle && durum.seciliParca === i) parcaSec(-1);
   parcaListeYaz();
   parcaGorunurluk();
 }
 
 function yalnizGoster(i) {
+  kaydet('Yalnız bunu göster');
   durum.parcaGorunur = durum.parcaGorunur.map((_, j) => j === i);
   parcaListeYaz();
   parcaGorunurluk();
 }
 
 function tumunuGoster() {
+  kaydet('Tümünü göster');
   durum.parcaGorunur = durum.parcaGorunur.map(() => true);
   parcaListeYaz();
   parcaGorunurluk();
@@ -492,87 +1038,85 @@ function tumunuGoster() {
 
 function secimDurumYaz() {
   const p = durum.model?.parcalar?.[durum.seciliParca];
-  $('sbSecim').textContent = p ? `Seçili: Parça ${p.no} · ${fmt(p.hacimMM3 / 1000, 1)} cm³` : (durum.model?.parcalar?.length > 1 ? 'Seçili: tüm plaka' : '');
+  $('sbSecim').textContent = p ? `Seçili: ${parcaAdi(durum.seciliParca)} · ${fmt(p.hacimMM3 / 1000, 1)} cm³ · sürükle: taşı` : (durum.model?.parcalar?.length > 1 ? 'Seçili: tüm plaka' : '');
 }
 
-// parcaSec: parçayı seçer (i < 0: tümü). Seçili parça öne çıkar, diğerleri soluklaşır;
-// baskı yönü, yön önerisi ve düşme testi seçili parçaya uygulanır.
+// parcaSec: parçayı seçer (i < 0: tümü). Kamera yerinde kalır; seçili parça çerçevelenir.
+// Baskı yönü, yön önerisi ve düşme testi seçili parçaya uygulanır.
 function parcaSec(i) {
   durum.seciliParca = i;
   parcaListeYaz();
-  parcaGorunurluk();
   secimDurumYaz();
-  if (durum.koseVeri) koseCiz(durum.koseVeri);
-  // Varsayılan yönde sahne yerinde kalır (kamera zıplamaz); döndürülmüşse seçili parça tablaya oturur
-  const varsayilan = varsayilanYon();
-  yonUygula(durum.baskiYonu, !varsayilan);
+  yonDurumYaz();
+  plakaRenkleri();
   const p = durum.model?.parcalar?.[i];
   if (p) {
     const [a, b] = [p.min, p.max];
-    bolgeyeOdaklan({ merkez: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], min: a, max: b }, 0x3b9eff, false);
+    bolgeyeOdaklan({ merkez: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], min: a, max: b }, 0x3b9eff, false, i);
   } else {
     isaretTemizle();
   }
+  yukAnaliziniTetikle();
 }
 
-const varsayilanYon = () => durum.baskiYonu[2] > 0.9999;
-
 function parcaGorunurluk() {
-  if (!modelMesh || !Array.isArray(modelMesh.material)) return;
-  const s = durum.seciliParca;
-  modelMesh.material = durum.parcaGorunur.map((g, i) => {
-    if (!g) return gizliMalzeme;
-    if (s >= 0 && i !== s) {
-      // Varsayılan yönde bağlam için soluk; parça döndürülmüşse diğerleri havada kalacağı için gizli
-      const varsayilan = durum.baskiYonu[2] > 0.9999;
-      return varsayilan ? solukMalzeme : gizliMalzeme;
-    }
-    return modelMesh.userData.anaMalzeme;
-  });
+  kirlet();
+  parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
+  tablaGuncelle();
 }
 // Model Bilgi ve Parçalar Bitir
 
 // === Baskı Yönü Başla ===
-// yonUygula: katman normali u'yu sahnede +Z'ye çevirir ve modeli tablaya oturtur.
-function yonUygula(u, kameraYenile = true) {
+// Hedef: seçili parça; seçim yoksa görünen tüm parçalar (her biri kendi yerinde döner)
+const hedefParcalar = () => durum.seciliParca >= 0 ? [durum.seciliParca] : durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
+
+function yonDurumYaz() {
+  if (!durum.yerlesim) return;
+  const i = durum.seciliParca >= 0 ? durum.seciliParca : Math.max(0, durum.parcaGorunur.indexOf(true));
+  const u = durum.yerlesim[i].yon;
+  durum.baskiYonu = u;
+  const ayni = durum.seciliParca >= 0 || hedefParcalar().every((j) => {
+    const w = durum.yerlesim[j].yon;
+    return w[0] * u[0] + w[1] * u[1] + w[2] * u[2] > 0.9999;
+  });
+  $('yonMetin').textContent = ayni ? `${yonAdi(u)}${u[2] > 0.9999 ? ' · varsayılan' : ''}` : 'parçaya göre değişir';
+}
+
+// yonUygula: katman normali u'yu hedef parçalarda +Z'ye çevirir ve tablaya oturtur.
+function yonUygula(u, kameraYenile = true, hedef = hedefParcalar()) {
+  kaydet('Baskı yönü');
   const l = Math.hypot(...u) || 1;
   u = u.map((x) => x / l);
-  durum.baskiYonu = u;
-  const q = new THREE.Quaternion().setFromUnitVectors(v3(u), new THREE.Vector3(0, 0, 1));
-  modelGrup.quaternion.copy(q);
-  // Döndürülmüş sınır kutusu: parça seçiliyse yalnız o parça tablaya oturtulur
-  const sp = varsayilanYon() ? null : durum.model?.parcalar?.[durum.seciliParca];
-  const p = sp ? durum.pozisyon.subarray(sp.bas * 9, sp.son * 9) : durum.tepeKonum;
-  if (p) {
-    const v = new THREE.Vector3();
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    for (let i = 0; i < p.length; i += 3) {
-      v.set(p[i], p[i + 1], p[i + 2]).applyQuaternion(q);
-      if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
-      if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
-      if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
-    }
-    modelGrup.position.set(-(x0 + x1) / 2, -(y0 + y1) / 2, -z0);
-    durum.sahneYukseklik = z1 - z0;
-    tablaKur(Math.max(x1 - x0, y1 - y0) * 1.4);
-  }
-  $('yonMetin').textContent = `${yonAdi(u)}${Math.abs(u[2] - 1) < 1e-9 ? ' · varsayılan' : ''}`;
-  parcaGorunurluk();
+  const q = new THREE.Quaternion().setFromUnitVectors(v3(u), Z);
+  for (const i of hedef) durum.yerlesim[i].q.copy(q);
+  yonSonrasi(hedef, kameraYenile);
+}
+
+function yonSonrasi(hedef, kameraYenile) {
+  parcalariYerlestir(hedef);
+  yonDurumYaz();
   if (durum.renkModu === 'sarkma') renkle();
-  if (kameraYenile) kameraSifirla();
+  if (kameraYenile) {
+    if (durum.seciliParca >= 0) parcaOdaklan(durum.seciliParca);
+    else kameraSifirla();
+  }
   yukAnaliziniTetikle();
+}
+
+// dondur90: hedef parçaları sahne ekseni etrafında 90° çevirir
+function dondur90(eksenAd) {
+  const eksen = eksenAd === 'x' ? new THREE.Vector3(1, 0, 0) : eksenAd === 'y' ? new THREE.Vector3(0, 1, 0) : Z;
+  const r = new THREE.Quaternion().setFromAxisAngle(eksen, Math.PI / 2);
+  const hedef = hedefParcalar();
+  kaydet('Döndür');
+  for (const i of hedef) durum.yerlesim[i].q.premultiply(r);
+  durum.yonAday = null;
+  yonSonrasi(hedef, false);
 }
 
 $('kartYon').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dondur]');
-  if (!b || !durum.model) return;
-  // Görünen modeli sahne ekseni etrafında 90° çevir: yeni u = (R·Q)⁻¹·Z
-  const eksen = b.dataset.dondur === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-  const r = new THREE.Quaternion().setFromAxisAngle(eksen, Math.PI / 2);
-  const q = r.multiply(modelGrup.quaternion.clone());
-  const u = new THREE.Vector3(0, 0, 1).applyQuaternion(q.invert());
-  durum.yonAday = null;
-  yonUygula([u.x, u.y, u.z].map((x) => (Math.abs(x) < 1e-9 ? 0 : x)));
+  if (b && durum.model) dondur90(b.dataset.dondur);
 });
 $('yonSifirla').addEventListener('click', () => { durum.yonAday = null; yonUygula([0, 0, 1]); });
 $('tablayaYatir').addEventListener('click', () => secimBaslat('tabla'));
@@ -673,33 +1217,38 @@ const DOGRUSAL = Float32Array.from({ length: 256 }, (_, i) => new THREE.Color().
 const dogrusal = (x) => DOGRUSAL[Math.max(0, Math.min(255, Math.round(x)))];
 
 function renkle() {
-  if (!modelMesh) return;
-  const renk = modelMesh.geometry.attributes.color;
-  const d = renk.array;
+  kirlet();
+  if (!parcaMeshleri.length) return;
+  const d = durum.renkDizi;
   const k = durum.kalinlik;
   const tmp = [0, 0, 0];
   const mod = durum.renkModu === 'kalinlik' && !k ? 'duz' : durum.renkModu;
 
-  // Sarkma modu: n·u < -cos(45°) destek ister; tabla üstündekiler mavi
-  let u, hmin, esikCos, tol;
+  // Sarkma modu: n·u < -cos(45°) destek ister; tabla üstündekiler mavi.
+  // Her parçanın kendi baskı yönü (u) ve en alt yüksekliği (hmin) vardır.
+  let yonler, hmin, esikCos, tol;
   if (mod === 'sarkma') {
-    u = durum.baskiYonu;
-    hmin = Infinity;
-    const p = durum.tepeKonum;
-    for (let i = 0; i < p.length; i += 3) hmin = Math.min(hmin, p[i] * u[0] + p[i + 1] * u[1] + p[i + 2] * u[2]);
+    yonler = durum.yerlesim.map((y) => y.yon);
+    hmin = new Float64Array(yonler.length).fill(Infinity);
+    const p = durum.tepeKonum, tp = durum.tepeParca;
+    for (let v = 0, i = 0; i < p.length; v++, i += 3) {
+      const u = yonler[tp[v]], h = p[i] * u[0] + p[i + 1] * u[1] + p[i + 2] * u[2];
+      if (h < hmin[tp[v]]) hmin[tp[v]] = h;
+    }
     esikCos = Math.cos(Math.PI / 4);
-    tol = Math.max(0.05, kosegen() * 1e-4);
+    tol = Math.max(0.05, kosegen(true) * 1e-4);
   }
-  const n = durum.normaller, P = durum.pozisyon;
+  const n = durum.normaller, P = durum.pozisyon, up = durum.ucgenParca;
   for (let t = 0; t < durum.ucgenSayisi; t++) {
     let c = DUZ_RENK;
     if (mod === 'kalinlik') { renkBul(k[t], durum.esik, tmp); c = tmp; }
     else if (mod === 'sarkma') {
+      const u = yonler[up[t]];
       const nd = n[t * 3] * u[0] + n[t * 3 + 1] * u[1] + n[t * 3 + 2] * u[2];
       if (nd < -esikCos) {
         const o = t * 9;
         const h = ((P[o] + P[o + 3] + P[o + 6]) * u[0] + (P[o + 1] + P[o + 4] + P[o + 7]) * u[1] + (P[o + 2] + P[o + 5] + P[o + 8]) * u[2]) / 3;
-        c = nd < -0.999 && h - hmin < tol ? TABAN : SARKMA;
+        c = nd < -0.999 && h - hmin[up[t]] < tol ? TABAN : SARKMA;
       }
     }
     const o = t * 9, r = dogrusal(c[0]), g = dogrusal(c[1]), b = dogrusal(c[2]);
@@ -707,7 +1256,7 @@ function renkle() {
     d[o + 1] = d[o + 4] = d[o + 7] = g;
     d[o + 2] = d[o + 5] = d[o + 8] = b;
   }
-  renk.needsUpdate = true;
+  for (const m of parcaMeshleri) m.geometry.attributes.color.needsUpdate = true;
   if (k) kalinlikOzetYaz();
 }
 
@@ -935,40 +1484,37 @@ function koseSec(i, odaklan = true) {
 }
 
 function koseCiz(j) {
-  if (koseCizgi) {
-    modelGrup.remove(koseCizgi);
-    koseCizgi.geometry.dispose();
-    koseCizgi.material.dispose();
-    koseCizgi = null;
-  }
+  kirlet();
+  for (const c of koseCizgileri) { c.parent?.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  koseCizgileri = [];
   durum.koseVeri = j;
   const n = j.acilar.length;
-  if (!n) return;
-  const p = durum.tepeKonum;
-  // Parça seçiliyse yalnız onun köşeleri çizilir (soluk parçalar dikkat dağıtmasın)
-  const sec = durum.seciliParca, tp = durum.tepeParca;
-  const poz = new Float32Array(n * 6);
-  const renk = new Float32Array(n * 6);
+  if (!n || !parcaGruplari.length) return;
+  const p = durum.tepeKonum, tp = durum.tepeParca;
+  // Kenarlar parçalarına göre ayrılır: her parçanın çizgisi kendi grubunda döner/taşınır
+  const kovalar = new Map();
   const keskin = new THREE.Color(0xff2d55), yumusak = new THREE.Color(0xffb020), c = new THREE.Color();
-  let m = 0;
   for (let i = 0; i < n; i++) {
     const va = j.kenarlar[i * 2], vb = j.kenarlar[i * 2 + 1];
-    if (sec >= 0 && tp && tp[va] !== sec) continue;
+    const pi = tp[va];
+    let k = kovalar.get(pi);
+    if (!k) kovalar.set(pi, (k = { poz: [], renk: [] }));
     const a = va * 3, b = vb * 3;
-    poz.set([p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2]], m * 6);
+    k.poz.push(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2]);
     const s = Math.max(0, Math.min(1, (j.acilar[i] - 90) / Math.max(1, durum.aci - 90)));
     c.copy(keskin).lerp(yumusak, s);
-    renk.set([c.r, c.g, c.b, c.r, c.g, c.b], m * 6);
-    m++;
+    k.renk.push(c.r, c.g, c.b, c.r, c.g, c.b);
   }
-  if (!m) return;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(poz.subarray(0, m * 6), 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(renk.subarray(0, m * 6), 3));
-  koseCizgi = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
-  koseCizgi.visible = $('koseGoster').checked;
-  koseCizgi.renderOrder = 2;
-  modelGrup.add(koseCizgi);
+  for (const [pi, k] of kovalar) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(k.poz, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(k.renk, 3));
+    const cizgi = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
+    cizgi.visible = $('koseGoster').checked;
+    cizgi.renderOrder = 2;
+    parcaGruplari[pi]?.add(cizgi);
+    koseCizgileri.push(cizgi);
+  }
 }
 // Keskin İç Köşeler Bitir
 
@@ -979,16 +1525,32 @@ function listeSec(ol, li) {
 }
 
 function isaretTemizle() {
+  kirlet();
   if (!durum.seciliIsaret) return;
-  modelGrup.remove(durum.seciliIsaret);
+  durum.seciliIsaret.parent?.remove(durum.seciliIsaret);
   durum.seciliIsaret.geometry.dispose();
   durum.seciliIsaret.material.dispose();
   durum.seciliIsaret = null;
 }
 
 // bolgeyeOdaklan: bölgenin etrafına ince bir sınır kutusu çizer ve kamerayı oraya yaklaştırır.
-function bolgeyeOdaklan(b, renk, tasi = true) {
+// parcaBul: model koordinatındaki noktayı içeren (en küçük) parça
+function parcaBul(nokta) {
+  const p = durum.model?.parcalar || [];
+  let en = 0, enH = Infinity;
+  p.forEach((x, i) => {
+    const pay = 0.5;
+    for (let k = 0; k < 3; k++) if (nokta[k] < x.min[k] - pay || nokta[k] > x.max[k] + pay) return;
+    const h = (x.max[0] - x.min[0]) * (x.max[1] - x.min[1]) * (x.max[2] - x.min[2]);
+    if (h < enH) { enH = h; en = i; }
+  });
+  return en;
+}
+
+function bolgeyeOdaklan(b, renk, tasi = true, parca = parcaBul(b.merkez)) {
+  kirlet();
   isaretTemizle();
+  const grp = parcaGruplari[parca] || modelGrup;
   const pay = Math.max(kosegen() * 0.006, 0.3);
   const kutu = new THREE.Box3(v3(b.min).subScalar(pay), v3(b.max).addScalar(pay));
   const isaret = new THREE.Box3Helper(kutu, renk);
@@ -996,14 +1558,14 @@ function bolgeyeOdaklan(b, renk, tasi = true) {
   isaret.material.transparent = true;
   isaret.material.opacity = 0.9;
   isaret.renderOrder = 3;
-  modelGrup.add(isaret);
+  grp.add(isaret);
   durum.seciliIsaret = isaret;
   if (!tasi) return;
 
   // Kamerayı bölgeye yaklaştır (bakış yönünü koru)
   const boyut = kutu.getSize(new THREE.Vector3()).length();
-  modelGrup.updateMatrixWorld(true);
-  const hedef = modelGrup.localToWorld(v3(b.merkez));
+  grp.updateMatrixWorld(true);
+  const hedef = grp.localToWorld(v3(b.merkez));
   const yon = kamera.position.clone().sub(kontrol.target).normalize();
   const mesafe = Math.max(boyut * 2.2, kosegen() * 0.12);
   kontrol.target.copy(hedef);
@@ -1048,22 +1610,86 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   menuKapat();
   if (durum.secMod) { durum.bekleyenYuk = null; secimBitir(); yukleriCiz(); }
-  for (const p of ['otomatikPencere', 'malzemePencere']) $(p).hidden = true;
+  for (const p of ['otomatikPencere', 'malzemePencere', 'kisayolPencere']) $(p).hidden = true;
 });
 
-function modelIsin(e) {
+// GPU ile seçim: imlecin altındaki tek piksel, her üçgenin numarasını renk olarak
+// yazan bir malzemeyle 1×1 hedefe çizilir ve okunur. Milyonlarca üçgende JS ışın
+// taramasının (yüzlerce ms) yerine birkaç ms sürer. Tam nokta, bulunan üçgenle ışının kesişimidir.
+const secimHedef = new THREE.WebGLRenderTarget(1, 1);
+const secimPiksel = new Uint8Array(4);
+function secimMalzemesi(bas) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    side: THREE.DoubleSide,
+    uniforms: { uBas: { value: bas } },
+    vertexShader: `uniform int uBas;
+flat out int vNo;
+void main() {
+  vNo = gl_VertexID / 3 + uBas;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: `flat in int vNo;
+out vec4 renk;
+void main() {
+  int i = vNo + 1;
+  renk = vec4(float(i & 255), float((i >> 8) & 255), float((i >> 16) & 255), 255.0) / 255.0;
+}`,
+  });
+}
+
+function gpuSec(e) {
+  if (!parcaMeshleri.length) return -1;
   const r = tuval.getBoundingClientRect();
-  const fare = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  isinci.setFromCamera(fare, kamera);
-  // Gizli parçalara isabetleri atla
-  return isinci.intersectObject(modelMesh, false).find((h) => durum.parcaGorunur[durum.ucgenParca[h.faceIndex]] !== false);
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < 0 || y < 0 || x >= r.width || y >= r.height) return -1;
+  const eski = parcaMeshleri.map((m) => m.material);
+  for (const m of parcaMeshleri) m.material = m.userData.secim || (m.userData.secim = secimMalzemesi(durum.model.parcalar[m.userData.parca].bas));
+  const gizlenen = [];
+  for (const o of [plakaGrup, ...koseCizgileri, ...yukNesneleri, durum.seciliIsaret]) if (o?.visible) { o.visible = false; gizlenen.push(o); }
+  const renkEski = renderer.getClearColor(new THREE.Color()), alfaEski = renderer.getClearAlpha();
+  kamera.setViewOffset(r.width, r.height, x, y, 1, 1);
+  renderer.setRenderTarget(secimHedef);
+  renderer.setClearColor(0x000000, 0);
+  renderer.clear();
+  renderer.render(sahne, kamera);
+  renderer.readRenderTargetPixels(secimHedef, 0, 0, 1, 1, secimPiksel);
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(renkEski, alfaEski);
+  kamera.clearViewOffset();
+  parcaMeshleri.forEach((m, i) => { m.material = eski[i]; });
+  for (const o of gizlenen) o.visible = true;
+  kirlet();
+  return secimPiksel[0] + secimPiksel[1] * 256 + secimPiksel[2] * 65536 - 1;
+}
+
+function modelIsin(e) {
+  const t = gpuSec(e);
+  if (t < 0 || t >= durum.ucgenSayisi) return null;
+  const pi = durum.ucgenParca[t];
+  if (durum.parcaGorunur[pi] === false) return null;
+  const r = tuval.getBoundingClientRect();
+  isinci.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), kamera);
+  const grp = parcaGruplari[pi];
+  grp.updateMatrixWorld(true);
+  const P = durum.pozisyon, o = t * 9;
+  const a = new THREE.Vector3(P[o], P[o + 1], P[o + 2]).applyMatrix4(grp.matrixWorld);
+  const b = new THREE.Vector3(P[o + 3], P[o + 4], P[o + 5]).applyMatrix4(grp.matrixWorld);
+  const c = new THREE.Vector3(P[o + 6], P[o + 7], P[o + 8]).applyMatrix4(grp.matrixWorld);
+  const point = new THREE.Vector3();
+  if (!isinci.ray.intersectTriangle(a, b, c, false, point)) {
+    // Kenar üstünde sayısal kaçırma: üçgen merkezine en yakın ışın noktası
+    isinci.ray.closestPointToPoint(a.clone().add(b).add(c).divideScalar(3), point);
+  }
+  return { point, faceIndex: t, object: parcaMeshleri[pi] };
 }
 
 // isabetBilgi: ışın isabetinden üçgen, model koordinatında nokta, normal ve parça
 function isabetBilgi(isabet) {
   const t = isabet.faceIndex;
-  modelGrup.updateMatrixWorld(true);
-  const y = modelGrup.worldToLocal(isabet.point.clone());
+  const grp = parcaGruplari[durum.ucgenParca[t]];
+  grp.updateMatrixWorld(true);
+  const y = grp.worldToLocal(isabet.point.clone());
   return {
     t,
     nokta: [y.x, y.y, y.z],
@@ -1078,12 +1704,12 @@ function secimUygula(mod, b) {
   if (mod === 'tabla') {
     secimBitir();
     durum.yonAday = null;
-    yonUygula(n.map((x) => -x));
+    yonUygula(n.map((x) => -x), true, [b.parca]);
     return;
   }
   if (mod === 'yukUc') {
     sekmeAc('dayanim');
-    durum.bekleyenYuk = { ad: `Yük ${durum.yukler.filter((y) => !y.kirik).length + 1}`, uc: nokta, kok: null, yonTip: 'bastir', kuvvet: 10, yuzeyN: n };
+    durum.bekleyenYuk = { ad: `Yük ${durum.yukler.filter((y) => !y.kirik).length + 1}`, uc: nokta, kok: null, yonTip: 'bastir', kuvvet: 10, yuzeyN: n, parca: b.parca };
     yukleriCiz();
     secimBaslat('yukKok');
     return;
@@ -1101,7 +1727,7 @@ function secimUygula(mod, b) {
   if (mod === 'kirikKok') {
     sekmeAc('dayanim');
     const sayi = durum.yukler.filter((y) => y.kirik).length + 1;
-    durum.bekleyenYuk = { ad: `Kırılma ${sayi}`, kirik: true, kok: nokta, uc: null, yonTip: 'bastir', kuvvet: 30, yuzeyN: n };
+    durum.bekleyenYuk = { ad: `Kırılma ${sayi}`, kirik: true, kok: nokta, uc: null, yonTip: 'bastir', kuvvet: 30, yuzeyN: n, parca: b.parca };
     if (durum.model.parcalar?.length > 1 && durum.seciliParca !== b.parca) parcaSec(b.parca);
     secimBaslat('kirikUc');
     return;
@@ -1130,11 +1756,11 @@ tuval.addEventListener('pointerup', (e) => {
   if (e.button === 2) {
     kutu.hidden = true;
     if (durum.secMod) { durum.bekleyenYuk = null; secimBitir(); yukleriCiz(); return; }
-    const isabet = modelMesh ? modelIsin(e) : null;
+    const isabet = parcaMeshleri.length ? modelIsin(e) : null;
     baglamMenuAc(e.clientX, e.clientY, isabet ? isabetBilgi(isabet) : null);
     return;
   }
-  if (e.button !== 0 || !modelMesh) return;
+  if (e.button !== 0 || !parcaMeshleri.length) return;
   const isabet = modelIsin(e);
   if (!isabet) { kutu.hidden = true; return; }
   const b = isabetBilgi(isabet);
@@ -1156,6 +1782,48 @@ tuval.addEventListener('pointerup', (e) => {
 tuval.addEventListener('wheel', () => menuKapat(), { passive: true });
 kontrol.addEventListener('start', () => { $('ipucuKutu').hidden = true; });
 // Seçim Modları ve Tıklama Bitir
+
+// === Parça Taşıma Başla ===
+// Seçili parçanın üstünde sol tuşla sürükleme parçayı tabla düzleminde taşır; başka yerde
+// sürükleme kamerayı döndürür. Yakalama aşamasında dinlenir ki OrbitControls başlamasın.
+let tasima = null;
+const tasimaDuzlem = new THREE.Plane();
+$('sahne').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target !== tuval || durum.secMod || durum.seciliParca < 0) return;
+  const h = modelIsin(e);
+  if (!h || durum.ucgenParca[h.faceIndex] !== durum.seciliParca) return;
+  tasimaDuzlem.set(Z, -h.point.z);
+  tasima = { i: durum.seciliParca, son: h.point.clone(), bas: [e.clientX, e.clientY], oynadi: false };
+  kontrol.enabled = false;
+  tuval.setPointerCapture(e.pointerId);
+}, true);
+tuval.addEventListener('pointermove', (e) => {
+  if (!tasima) return;
+  if (!tasima.oynadi && Math.hypot(e.clientX - tasima.bas[0], e.clientY - tasima.bas[1]) < 4) return;
+  const r = tuval.getBoundingClientRect();
+  isinci.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), kamera);
+  const p = new THREE.Vector3();
+  if (!isinci.ray.intersectPlane(tasimaDuzlem, p)) return;
+  if (!tasima.oynadi) { kaydet('Taşı'); tasima.oynadi = true; tuval.style.cursor = 'grabbing'; $('ipucuKutu').hidden = true; }
+  parcaTasi(tasima.i, p.x - tasima.son.x, p.y - tasima.son.y);
+  tasima.son.copy(p);
+});
+function tasimaBitir() {
+  if (!tasima) return;
+  const t = tasima;
+  tasima = null;
+  kontrol.enabled = true;
+  tuval.style.cursor = '';
+  if (t.oynadi) {
+    // Başka bir plakanın üstüne bırakıldıysa o plakaya geçer
+    const y = durum.yerlesim[t.i], k = plakaBul(y.x, y.y);
+    if (k && k !== y.plaka) { y.plaka = k; parcaListeYaz(); }
+    tablaGuncelle();
+  }
+}
+tuval.addEventListener('pointerup', tasimaBitir);
+tuval.addEventListener('pointercancel', tasimaBitir);
+// Parça Taşıma Bitir
 
 // === Bağlam Menüsü Başla ===
 const isaretBolge = (r, renk) => bolgeyeOdaklan(r, renk, false);
@@ -1200,11 +1868,21 @@ async function baglamMenuAc(x, y, b) {
     o.push({ ad: 'Gizle', simge: 'goz-kapali', kisayol: 'H', eylem: () => parcaGizle(pi, true) });
   }
   if (p) o.push({ ad: 'Odaklan', simge: 'hedef', kisayol: 'F', eylem: () => parcaOdaklan(pi) });
+  if (p) o.push({ ad: 'Bu parçayı güçlendir…', kisayol: 'G', alt: 'İnce duvar + köşe kaburgası + yön, dış ölçü korunur', simge: 'sihir', eylem: () => { parcayaGec(); guclendirAc(); } });
+  if (p) o.push({ ad: 'Tabla üzerinde 90° çevir', simge: 'dondur', kisayol: 'R', eylem: () => { parcayaGec(); dondur90('z'); } });
   if (durum.parcaGorunur.some((g) => !g)) o.push({ ad: 'Tümünü göster', simge: 'goz', kisayol: 'Alt+H', eylem: tumunuGoster });
 
   o.push('-', { grup: 'Baskı' });
   if (nokta) o.push({ ad: 'Bu yüzeyi tablaya yatır', simge: 'tabla', eylem: () => { parcayaGec(); secimUygula('tabla', b); } });
-  o.push({ ad: p && cok ? 'Bu parça için yön öner' : 'Otomatik yön öner', simge: 'pusula', eylem: () => { parcayaGec(); yonOner(); } });
+  o.push({ ad: p && cok ? 'Bu parça için yön öner' : 'Otomatik yön öner', kisayol: 'P', simge: 'pusula', eylem: () => { parcayaGec(); yonOner(); } });
+  o.push({ ad: 'Plakalara sığdır', alt: `${fmt(durum.tabla.w, 0)} × ${fmt(durum.tabla.d, 0)} mm tablaya; taşanlar yeni plakaya`, simge: 'izgara', kisayol: 'A', eylem: () => plakalaraSigdir() });
+  if (p) {
+    const simdiki = durum.yerlesim[pi].plaka;
+    for (let k = 1; k <= Math.min(durum.plakaSayisi, 6); k++) {
+      if (k !== simdiki) o.push({ ad: `Plaka ${k}'ye taşı`, simge: 'izgara', eylem: () => plakayaTasi(pi, k) });
+    }
+    o.push({ ad: 'Yeni plakaya taşı', simge: 'arti', eylem: () => plakayaTasi(pi, durum.plakaSayisi + 1) });
+  }
 
   o.push('-', { grup: 'Dayanım' });
   if (nokta) {
@@ -1241,6 +1919,7 @@ async function baglamMenuAc(x, y, b) {
     }
   }
   o.push('-', { ad: 'Kamerayı sıfırla', simge: 'kamera', kisayol: 'Home', eylem: kameraSifirla });
+  o.push({ ad: 'Klavye kısayolları', simge: 'anahtar', kisayol: '?', eylem: () => { $('kisayolPencere').hidden = false; } });
   menuGoster($('baglamMenu'), x, y, o);
 }
 
@@ -1353,10 +2032,12 @@ function yukListeYaz() {
 
 // yukleriCiz: her yük için ok, kök işareti, kiriş ekseni ve (varsa) ölçülen kesit
 function yukleriCiz() {
-  for (const c of [...yukGrup.children]) {
-    yukGrup.remove(c);
+  kirlet();
+  for (const c of yukNesneleri) {
+    c.parent?.remove(c);
     c.traverse((x) => { x.geometry?.dispose(); x.material?.dispose?.(); });
   }
+  yukNesneleri = [];
   const L = kosegen() * 0.14;
   const liste = (durum.bekleyenYuk ? [...durum.yukler, durum.bekleyenYuk] : durum.yukler).filter((y) => y.uc);
   const sonuclar = durum.yukDegerlendirme?.sonuclar || [];
@@ -1368,28 +2049,30 @@ function yukleriCiz() {
     ok.line.material.depthTest = false;
     ok.cone.material.depthTest = false;
     ok.traverse((x) => { x.renderOrder = 5; });
-    yukGrup.add(ok);
+    const grp = parcaGruplari[y.parca ?? parcaBul(y.uc)] || modelGrup;
+    const ekle = (x) => { grp.add(x); yukNesneleri.push(x); };
+    ekle(ok);
     const nokta = new THREE.Mesh(new THREE.SphereGeometry(L * 0.05, 12, 8), new THREE.MeshBasicMaterial({ color: y.kirik ? 0xef4444 : 0x4f8cff, depthTest: false }));
     nokta.position.copy(uc);
     nokta.renderOrder = 5;
-    yukGrup.add(nokta);
+    ekle(nokta);
     if (y.kok) {
       const kok = new THREE.Mesh(new THREE.SphereGeometry(L * 0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0x22d3ee, depthTest: false }));
       kok.position.copy(v3(y.kok));
       kok.renderOrder = 5;
-      yukGrup.add(kok);
+      ekle(kok);
       const eksen = new THREE.Line(new THREE.BufferGeometry().setFromPoints([uc, v3(y.kok)]),
         new THREE.LineDashedMaterial({ color: 0x22d3ee, dashSize: L * 0.06, gapSize: L * 0.04, depthTest: false }));
       eksen.computeLineDistances();
       eksen.renderOrder = 5;
-      yukGrup.add(eksen);
+      ekle(eksen);
     }
     const kesit = sonuclar[i]?.kiris?.kesit;
     if (kesit?.length > 2) {
       const cizgi = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(kesit.map(v3)),
         new THREE.LineBasicMaterial({ color: 0x22d3ee, depthTest: false }));
       cizgi.renderOrder = 5;
-      yukGrup.add(cizgi);
+      ekle(cizgi);
     }
   });
 }
@@ -1399,6 +2082,10 @@ function yukleriCiz() {
 const yukAnaliziniTetikle = geciktir(async () => {
   if (!durum.model || !durum.kalinlik) return;
   const id = durum.model.id;
+  // Yük yoksa sonuç yalnız model, eşikler ve malzemeye bağlıdır: seçim/yön değişince yeniden istenmez
+  const anahtar = durum.yukler.length ? null : [id, durum.esik, durum.aci, durum.malzeme, durum.kullanimIsi].join('|');
+  if (anahtar && anahtar === yukAnaliziniTetikle.son) return;
+  yukAnaliziniTetikle.son = anahtar;
   try {
     const d = await jsonAl(`/api/model/${id}/yuk-analiz`, ortakIstek());
     if (durum.model?.id !== id) return;
@@ -1406,6 +2093,7 @@ const yukAnaliziniTetikle = geciktir(async () => {
     dayanimYaz(d);
     yukleriCiz();
   } catch (err) {
+    yukAnaliziniTetikle.son = null;
     hataGoster(`Dayanım analizi: ${err.message}`);
   }
 }, 300);
@@ -1530,8 +2218,9 @@ async function duzenle(govde) {
   const bitir = isBaslat('Düzenleme uygulanıyor…');
   try {
     const j = await jsonAl(`/api/model/${durum.model.id}/duzenle`, govde);
-    durum.gecmis.push(durum.model);
+    geriEkle({ tur: 'model', ad: govde.islem === 'takviye' ? 'Takviye kaburgası' : 'Kalınlaştırma', model: durum.model, aciklama: j.aciklama });
     durum.duzenlemeler.push(j.aciklama);
+    durum.yerlesimDevral = durum.yerlesim;
     await modelYukle(j);
     bilgiGoster(j.aciklama);
   } catch (err) {
@@ -1549,23 +2238,119 @@ $('kalinlastirTumu').addEventListener('click', () => duzenle({ islem: 'kalinlast
 $('takviyeSecili').addEventListener('click', () => duzenle({ islem: 'takviye', koseAci: durum.aci, boyut: takviyeBoyut(), bolgeler: [durum.seciliKose] }));
 $('takviyeTumu').addEventListener('click', () => duzenle({ islem: 'takviye', koseAci: durum.aci, boyut: takviyeBoyut(), bolgeler: [] }));
 
-$('geriAl').addEventListener('click', async () => {
-  const onceki = durum.gecmis.pop();
-  if (!onceki) return;
-  durum.duzenlemeler.pop();
-  await modelYukle(onceki);
-});
+// --- Geri al / yinele ---
+// İki tür adım: 'yerlesim' (yön, konum, plaka, görünürlük, tabla ölçüsü: anlık görüntü)
+// ve 'model' (kalınlaştırma, takviye, otomatik güçlendirme: önceki model sürümü).
+function yerlesimAnlik() {
+  return {
+    yerlesim: durum.yerlesim.map((y) => ({ q: y.q.clone(), x: y.x, y: y.y, plaka: y.plaka })),
+    plakaSayisi: durum.plakaSayisi,
+    gorunur: durum.parcaGorunur.slice(),
+    tabla: { ...durum.tabla },
+  };
+}
+
+function geriEkle(adim) {
+  adim.zaman = Date.now();
+  durum.geri.push(adim);
+  if (durum.geri.length > 200) durum.geri.shift();
+  durum.ileri = [];
+  geriDurumYaz();
+}
+
+// kaydet: yerleşimi değiştirecek bir işlemden hemen önce çağrılır. birlestir: aynı adlı
+// art arda adımlar (ok tuşuyla kaydırma) tek adım sayılır.
+function kaydet(ad, birlestir = false) {
+  if (!durum.yerlesim || geriUygulaniyor) return;
+  const son = durum.geri[durum.geri.length - 1];
+  if (birlestir && son?.tur === 'yerlesim' && son.ad === ad && Date.now() - son.zaman < 1500) { son.zaman = Date.now(); return; }
+  geriEkle({ tur: 'yerlesim', ad, anlik: yerlesimAnlik() });
+}
+
+let geriUygulaniyor = false;
+function anlikUygula(a) {
+  if (a.yerlesim.length !== durum.yerlesim.length) return false;
+  geriUygulaniyor = true;
+  try {
+    a.yerlesim.forEach((o, i) => Object.assign(durum.yerlesim[i], { q: o.q.clone(), x: o.x, y: o.y, plaka: o.plaka }));
+    durum.plakaSayisi = a.plakaSayisi;
+    durum.parcaGorunur = a.gorunur.slice();
+    durum.tabla = { ...a.tabla };
+    tablaFormYaz();
+    parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
+    parcalariYerlestir(durum.yerlesim.map((_, i) => i));
+    if (durum.seciliParca >= 0 && !durum.parcaGorunur[durum.seciliParca]) parcaSec(-1);
+    parcaListeYaz();
+    yonDurumYaz();
+    plakaRenkleri();
+    if (durum.renkModu === 'sarkma') renkle();
+    yukAnaliziniTetikle();
+  } finally {
+    geriUygulaniyor = false;
+  }
+  return true;
+}
+
+async function geriAl() {
+  const a = durum.geri.pop();
+  if (!a) return;
+  if (a.tur === 'yerlesim') {
+    durum.ileri.push({ tur: 'yerlesim', ad: a.ad, anlik: yerlesimAnlik() });
+    if (!anlikUygula(a.anlik)) { geriDurumYaz(); return geriAl(); }
+  } else {
+    durum.ileri.push({ tur: 'model', ad: a.ad, model: durum.model, aciklama: a.aciklama });
+    durum.duzenlemeler.pop();
+    durum.yerlesimDevral = durum.yerlesim;
+    await modelYukle(a.model);
+  }
+  bilgiGoster(`Geri alındı: ${a.ad}`);
+  geriDurumYaz();
+}
+
+async function ileriAl() {
+  const a = durum.ileri.pop();
+  if (!a) return;
+  if (a.tur === 'yerlesim') {
+    durum.geri.push({ tur: 'yerlesim', ad: a.ad, anlik: yerlesimAnlik(), zaman: 0 });
+    anlikUygula(a.anlik);
+  } else {
+    durum.geri.push({ tur: 'model', ad: a.ad, model: durum.model, aciklama: a.aciklama, zaman: 0 });
+    durum.duzenlemeler.push(a.aciklama);
+    durum.yerlesimDevral = durum.yerlesim;
+    await modelYukle(a.model);
+  }
+  bilgiGoster(`Yinelendi: ${a.ad}`);
+  geriDurumYaz();
+}
+
+function geriDurumYaz() {
+  const g = durum.geri[durum.geri.length - 1], i = durum.ileri[durum.ileri.length - 1];
+  $('geriAl').disabled = !g;
+  $('ileriAl').disabled = !i;
+  $('geriAl').title = g ? `Geri al: ${g.ad} (Ctrl+Z)` : 'Geri alınacak adım yok (Ctrl+Z)';
+  $('ileriAl').title = i ? `Yinele: ${i.ad} (Ctrl+Y)` : 'Yinelenecek adım yok (Ctrl+Y)';
+}
+
+$('geriAl').addEventListener('click', geriAl);
+$('ileriAl').addEventListener('click', ileriAl);
 
 function gecmisYaz() {
   $('gecmisBaslik').hidden = durum.duzenlemeler.length > 0;
   $('ozetGecmis').textContent = durum.duzenlemeler.length ? `${durum.duzenlemeler.length} adım` : '';
   $('gecmisListe').innerHTML = durum.duzenlemeler.map((d) => `<li>${kacis(d)}</li>`).join('');
-  $('geriAl').disabled = durum.gecmis.length === 0;
+  geriDurumYaz();
 }
 // Düzenleme ve Geçmiş Bitir
 
 // === Otomatik En Sağlam Başla ===
-$('otomatikAc').addEventListener('click', () => {
+// guclendirAc: otomatik güçlendirme penceresini açar; parça seçiliyse yalnız o parça işlenir
+function guclendirAc() {
+  if (!durum.model) return;
+  const p = durum.seciliParca;
+  $('otoBaslik').textContent = p >= 0 ? `${parcaAdi(p)} parçasını güçlendir` : 'Tüm modeli güçlendir';
+  $('otoHedefMetin').textContent = p >= 0
+    ? 'Yalnız bu parçadaki ince duvarlar ve keskin iç köşeler işlenir; diğer parçalar değişmez. Yön önerisi de bu parçaya uygulanır.'
+    : 'Tüm parçalardaki ince duvarlar ve keskin iç köşeler işlenir. Tek bir parçayı güçlendirmek için önce onu seçin (ya da parçaya sağ tıklayın).';
   $('otoHedef').value = durum.esik;
   $('otoSecenek').hidden = false;
   $('otoSonuc').hidden = true;
@@ -1573,7 +2358,9 @@ $('otomatikAc').addEventListener('click', () => {
   $('otoUygula').hidden = false;
   $('otoUygula').disabled = false;
   $('otomatikPencere').hidden = false;
-});
+}
+$('otomatikAc').addEventListener('click', guclendirAc);
+$('guclendirDugme').addEventListener('click', guclendirAc);
 $('otoKapat').addEventListener('click', () => { $('otomatikPencere').hidden = true; });
 
 $('otoUygula').addEventListener('click', async () => {
@@ -1595,15 +2382,19 @@ $('otoUygula').addEventListener('click', async () => {
   try {
     const j = await jsonAl(`/api/model/${durum.model.id}/otomatik`, govde);
     if (j.degisti) {
-      durum.gecmis.push(durum.model);
+      geriEkle({ tur: 'model', ad: 'Otomatik güçlendirme', model: durum.model, aciklama: 'Otomatik güçlendirme' });
       durum.duzenlemeler.push('Otomatik: ' + j.aciklamalar.filter((a) => /eklendi|getirildi/.test(a)).join(' '));
     }
     durum.yonOnerileri = j.yonlar || [];
     durum.yonAday = durum.yonOnerileri[0] || null;
-    durum.baskiYonu = j.baskiYonu;
     if (j.malzeme) { durum.malzeme = j.malzeme; $('malzemeSec').value = j.malzeme; }
-    if (j.degisti) await modelYukle(j.model);
-    else { yonUygula(j.baskiYonu); yonListeYaz(); }
+    if (j.degisti) {
+      durum.yerlesimDevral = durum.yerlesim;
+      await modelYukle(j.model);
+      if (j.parca >= 0) parcaSec(j.parca); // düzenleme parça sırasını değiştirmiş olabilir
+    }
+    if (govde.yon) yonUygula(j.baskiYonu);
+    yonListeYaz();
     sonuc.innerHTML = otoSonucYaz(j);
     $('otoUygula').hidden = true;
   } catch (err) {
@@ -1639,20 +2430,65 @@ $('disaAktar').addEventListener('click', () => {
   const m = $('disaAktarMenu');
   const ac = m.hidden;
   menuKapat();
+  if (ac) disaPlakalarYaz();
   m.hidden = !ac;
 });
-$('stlIndir').addEventListener('click', () => { menuKapat(); stlIndir(true); });
+
+// disaPlakalarYaz: dışa aktar menüsünde her dolu plaka için bir STL satırı
+function disaPlakalarYaz() {
+  const kap = $('disaPlakalar');
+  kap.innerHTML = '';
+  for (let k = 1; k <= durum.plakaSayisi; k++) {
+    const liste = durum.yerlesim.map((y, i) => i).filter((i) => durum.yerlesim[i].plaka === k && durum.parcaGorunur[i]);
+    if (!liste.length) continue;
+    const tasan = liste.filter((i) => durum.yerlesim[i].sigmiyor).length;
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = `${simge('izgara')}<span>Plaka ${k} → STL<small>${liste.length} parça, tabladaki yön ve konumuyla${tasan ? ` · ${tasan} parça taşıyor` : ''}</small></span>`;
+    b.onclick = () => { menuKapat(); plakaStlIndir(k); };
+    kap.appendChild(b);
+  }
+}
 $('stlIndirHam').addEventListener('click', () => { menuKapat(); stlIndir(false); });
 
-function stlIndir(yonlu) {
+// stlIndir: yonlu = tabladaki yerleşim (görünen parçalar, her biri kendi yönü ve konumuyla);
+// değilse model dosyadaki koordinatlarıyla (düzenlemeler dahil) indirilir.
+// plakaStlIndir: plakanın görünen parçalarını tabla koordinatıyla (sol ön köşe 0,0) indirir
+function plakaStlIndir(k) { return stlIndir(true, k); }
+
+async function stlIndir(yonlu, plaka = 1) {
   if (!durum.model) return;
-  const yon = yonlu ? `?yon=${durum.baskiYonu.join(',')}` : '';
-  const a = document.createElement('a');
-  a.href = `/api/model/${durum.model.id}/stl${yon}`;
-  a.download = '';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  const indir = (href, ad) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = ad || '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  if (!yonlu) { indir(`/api/model/${durum.model.id}/stl`); return; }
+  const bitir = isBaslat('STL hazırlanıyor…');
+  try {
+    modelGrup.updateMatrixWorld(true);
+    const [cx, cy] = plakaMerkez(plaka);
+    const tabla = new THREE.Matrix4().makeTranslation(durum.tabla.w / 2 - cx, durum.tabla.d / 2 - cy, 0);
+    const parcalar = parcaGruplari.map((g, i) => ({ indeks: i, m: Array.from(tabla.clone().multiply(g.matrixWorld).elements) }))
+      .filter((x) => durum.parcaGorunur[x.indeks] && durum.yerlesim[x.indeks].plaka === plaka);
+    const r = await fetch(`/api/model/${durum.model.id}/stl?ek=plaka${plaka}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parcalar }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).hata || r.statusText);
+    const cd = r.headers.get('Content-Disposition') || '';
+    const ad = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || 'tabla.stl');
+    const url = URL.createObjectURL(await r.blob());
+    indir(url, ad);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    bilgiGoster(`Plaka ${plaka}: ${parcalar.length} parça indirildi (${ad}).`);
+  } catch (err) {
+    hataGoster(`STL: ${err.message}`);
+  } finally {
+    bitir();
+  }
 }
 
 function ekranGoruntusu() {
@@ -1709,21 +2545,22 @@ $('renkModu').addEventListener('click', (e) => {
   $('lejant').hidden = durum.renkModu !== 'kalinlik' || !durum.kalinlik;
   renkle();
 });
-$('koseGoster').addEventListener('change', (e) => { if (koseCizgi) koseCizgi.visible = e.target.checked; });
-$('telKafes').addEventListener('change', (e) => { if (modelMesh) modelMesh.userData.anaMalzeme.wireframe = e.target.checked; });
-$('tablaGoster').addEventListener('change', (e) => { if (tabla) tabla.visible = e.target.checked; });
+$('koseGoster').addEventListener('change', (e) => { for (const c of koseCizgileri) c.visible = e.target.checked; });
+$('telKafes').addEventListener('change', (e) => { if (anaMalzeme) anaMalzeme.wireframe = e.target.checked; });
+$('tablaGoster').addEventListener('change', (e) => { plakaGrup.visible = e.target.checked; });
 $('kameraSifirla').addEventListener('click', kameraSifirla);
 
 // kameraGorunum: hazır bakış açıları (sahne +Z yukarı, -Y ön)
 function kameraGorunum(ad) {
   if (!durum.model) return;
   if (ad === 'izo') { kameraSifirla(); return; }
-  const boy = kosegen(varsayilanYon());
-  const h = durum.sahneYukseklik ? durum.sahneYukseklik / 2 : boy / 3;
+  const s = durum.sahneSinir;
+  const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, h = s.h / 2;
+  const boy = Math.max(Math.hypot(s.x1 - s.x0, s.y1 - s.y0, s.h), 10);
   const m = boy * 1.5;
-  kontrol.target.set(0, 0, h);
-  const p = { ust: [0, -m * 0.001, h + m], on: [0, -m, h], sag: [m, 0, h] }[ad];
-  kamera.position.set(...p);
+  kontrol.target.set(cx, cy, h);
+  const p = { ust: [0, -m * 0.001, m], on: [0, -m, 0], sag: [m, 0, 0] }[ad];
+  kamera.position.set(cx + p[0], cy + p[1], h + p[2]);
   kontrol.update();
 }
 $('kameraGorunum').addEventListener('click', (e) => {
@@ -1748,14 +2585,32 @@ window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, select, textarea')) return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === 'o') { e.preventDefault(); $('dosyaGirdi').click(); return; }
-  if (e.ctrlKey && k === 'z') { e.preventDefault(); if (!$('geriAl').disabled) $('geriAl').click(); return; }
+  // Geri al / yinele: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z (Türkçe klavyede de e.code ile)
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || e.code === 'KeyZ')) { e.preventDefault(); e.shiftKey ? ileriAl() : geriAl(); return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 'y' || e.code === 'KeyY')) { e.preventDefault(); ileriAl(); return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 'e' || e.code === 'KeyE')) { e.preventDefault(); if (!$('disaAktar').disabled) $('disaAktar').click(); return; }
+  if (e.key === '?' || e.key === 'F1') { e.preventDefault(); $('kisayolPencere').hidden = false; return; }
   if (e.ctrlKey || e.metaKey || !durum.model) return;
+  if (e.key === 'Escape' && !durum.secMod && $('baglamMenu').hidden && durum.seciliParca >= 0) { parcaSec(-1); return; }
   if (k === 'f') parcaOdaklan(durum.seciliParca);
   else if (k === 'h' && e.altKey) { e.preventDefault(); tumunuGoster(); }
   else if (k === 'h' && durum.seciliParca >= 0) parcaGizle(durum.seciliParca, true);
   else if (e.key === 'Home' || k === '0') kameraSifirla();
   else if (['1', '2', '3'].includes(k)) $('renkModu').children[+k - 1].click();
+  else if (k === 'a') plakalaraSigdir();
+  else if (k === 'r') dondur90('z');
+  else if (e.key.startsWith('Arrow') && durum.seciliParca >= 0) {
+    // Seçili parçayı tablada kaydır: 1 mm (Shift: 10 mm)
+    e.preventDefault();
+    const a = e.shiftKey ? 10 : 1;
+    const d = { ArrowLeft: [-a, 0], ArrowRight: [a, 0], ArrowUp: [0, a], ArrowDown: [0, -a] }[e.key];
+    kaydet('Kaydır', true);
+    parcaTasi(durum.seciliParca, d[0], d[1]);
+    tablaGuncelle();
+  } else if (k === 'g') guclendirAc();
+  else if (k === 'p') yonOner();
 });
+$('kisayolKapat').addEventListener('click', () => { $('kisayolPencere').hidden = true; });
 // Klavye Kısayolları Bitir
 
 // === Kırılma İşaretleme Başla ===

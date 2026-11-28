@@ -163,5 +163,5 @@ func koseDolu(m *mesh.Mesh, b *mesh.BVH, k mesh.Kenar) bool {
 	}
 	bis := yonu(k.U[0]).Add(yonu(k.U[1])).Norm()
 	p := a.Add(bb).Scale(0.5).Add(bis.Scale(math.Max(0.1, m.Kosegen()*1e-4)))
-	return b.MalzemeIcinde(p)
+	return b.MalzemeIcindeKabuk(m, p, -1)
 }

@@ -44,6 +44,7 @@ type model struct {
 	kalinlik *analiz.KalinlikSonuc
 	ayarlar  map[string]string // dilimleyici ayarları (3MF proje / G-code), yoksa nil
 	kaynak   string            // "model" | "gcode"
+	agac     *agac             // dosyadaki nesne hiyerarşisi (3MF), yoksa nil
 
 	// Bölge önbelleği: sağ tık menüsü tıklanan noktanın bölgesini anında bulsun
 	inceEsik     float64
@@ -93,6 +94,7 @@ func (s *sunucu) yonlendirici() http.Handler {
 	mux.HandleFunc("POST /api/model/{id}/otomatik", s.otomatik)
 	mux.HandleFunc("POST /api/model/{id}/rapor", s.raporUret)
 	mux.HandleFunc("GET /api/model/{id}/stl", s.stlIndir)
+	mux.HandleFunc("POST /api/model/{id}/stl", s.stlYerlesimli)
 	mux.HandleFunc("GET /api/model/{id}/profil", s.profil)
 	mux.HandleFunc("POST /api/model/{id}/dusme", s.dusme)
 	mux.HandleFunc("GET /api/malzemeler", s.malzemeAl)
@@ -152,6 +154,7 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		ucgenler []stl.Ucgen
 		bicim    stl.Bicim
 		ayarlar  map[string]string
+		yapi     *stl.Yapi
 		kaynak   = "model"
 	)
 	if gcodeMu(ad, veri) {
@@ -164,7 +167,7 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		}
 		bicim, kaynak = stl.Ikili, "gcode"
 	} else {
-		ucgenler, bicim, err = stl.Coz(veri)
+		ucgenler, bicim, yapi, err = stl.CozYapi(veri)
 		if err != nil {
 			hataYaz(w, http.StatusBadRequest, err.Error())
 			return
@@ -176,13 +179,14 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 	veri = nil
 	cozSure := time.Since(bas)
 	m := mesh.Kur(ucgenler, 0)
+	ag := agacKur(ucgenler, m, yapi)
 	ucgenler = nil
 	if len(m.Ucgenler) == 0 {
 		hataYaz(w, http.StatusBadRequest, "geçerli üçgen kalmadı")
 		return
 	}
 	md := s.ekle(ad, bicim, m)
-	md.ayarlar, md.kaynak = ayarlar, kaynak
+	md.ayarlar, md.kaynak, md.agac = ayarlar, kaynak, ag
 
 	log.Printf("yüklendi: %q (%s) %d üçgen, %d tepe, kapalı=%v, çözme %v, toplam %v",
 		md.ad, bicim, m.Topo.UcgenSayisi, m.Topo.TepeSayisi, m.Topo.Kapali, cozSure, time.Since(bas))

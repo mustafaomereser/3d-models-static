@@ -2,7 +2,10 @@ package mesh
 
 import (
 	"math"
+	"runtime"
 	"sort"
+	"sync"
+	"sync/atomic"
 
 	"fdm-analizor/internal/stl"
 )
@@ -35,6 +38,7 @@ type kabuk struct {
 	parca    int
 	alan     float64
 	artik    bool // dilimleyici artığı: ihmal edilebilir alan, atılır
+	ek       int  // KurEk: katılacağı gövde kabuğu (takviye kaburgası); yoksa -1
 }
 
 // parcalariKur, kabukları bulur; iç içe geçmeye göre her kabuğun katı mı
@@ -80,6 +84,22 @@ func (m *Mesh) parcalariKur() {
 		}
 	}
 	m.Topo.KabukSayisi = len(kabuklar)
+	// Bildirilen ekler (takviye): hedef üçgenin kabuğuna katılır
+	for i, kb := range kabuklar {
+		kb.ek = -1
+		if m.ekGecici == nil {
+			continue
+		}
+		for _, t := range kb.ucgenler {
+			if h := m.ekGecici[t]; h >= 0 {
+				if j := kokNo[uf.Bul(int(h))]; j != i {
+					kb.ek = j
+				}
+				break
+			}
+		}
+	}
+	m.ekGecici = nil
 	// Alanı ihmal edilebilir (< 0.01 mm²) açık kabuklar dilimleyici/dönüştürücü
 	// artığıdır; parça listesini kirletmemeleri için atılır.
 	for _, kb := range kabuklar {
@@ -110,11 +130,11 @@ func (m *Mesh) parcalariKur() {
 		// üzerinde kurulur: ayrık parçalarda (en sık durum) hiç kurulmaz.
 		var aday []int32
 		for i, c := range kabuklar {
-			if c.acik || c.artik {
+			if c.acik || c.artik || c.ek >= 0 {
 				continue
 			}
 			for j, s := range kabuklar {
-				if i != j && !s.artik && kutuKesisir(s.min, s.max, c.min, c.max, 0) {
+				if i != j && !s.artik && s.ek < 0 && kutuKesisir(s.min, s.max, c.min, c.max, 0) {
 					aday = append(aday, c.ucgenler...)
 					break
 				}
@@ -129,38 +149,73 @@ func (m *Mesh) parcalariKur() {
 	for r, i := range sira {
 		konum[i] = r
 	}
-	sayac := make([]int, len(kabuklar))
-	var dokunulan []int32
-	for si, i := range sira {
+	// Işın testleri yalnız sabit verilere (kabukNo, konum, BVH) bakar: tüm kabuklar
+	// için paralel hesaplanır, kararlar ardından sırayla verilir. Takviye gibi
+	// binlerce küçük kabuk eklendiğinde tek çekirdekte dakikalar sürüyordu.
+	type isinSonuc struct{ derin, icteki []int }
+	sonuclar := make([]isinSonuc, len(kabuklar))
+	if bvh != nil {
+		is := runtime.NumCPU()
+		var sonraki atomic.Int64
+		var wg sync.WaitGroup
+		for w := 0; w < is; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sayac := make([]int32, len(kabuklar))
+				var dokunulan []int32
+				for {
+					si := int(sonraki.Add(1) - 1)
+					if si >= len(sira) {
+						return
+					}
+					kb := kabuklar[sira[si]]
+					if kb.ek >= 0 {
+						continue // bildirilen ek: test gerekmez
+					}
+					// Küçük kabuklarda (ör. takviye kaburgası) daha az örnek yeterli
+					ornekSay := 8
+					if len(kb.ucgenler) < 64 {
+						ornekSay = 4
+					}
+					ornek := m.ornekNoktalar(kb, ornekSay)
+					r := isinSonuc{make([]int, len(ornek)), make([]int, len(ornek))}
+					for pi, p := range ornek {
+						// Tek ışın: daha büyük kapalı kabuklardan kaçının içinde olduğu
+						// (iç içe derinlik) ve en içteki kapsayan
+						bvh.Gez(p, pariteYonu, 1e-9, func(t int32) {
+							k := kabukNo[t]
+							if sayac[k] == 0 {
+								dokunulan = append(dokunulan, k)
+							}
+							sayac[k]++
+						})
+						dr, ek := 0, -1
+						for _, k := range dokunulan {
+							if konum[k] < si && !kabuklar[k].acik && sayac[k]%2 == 1 {
+								dr++
+								if ek < 0 || konum[k] > konum[ek] {
+									ek = int(k)
+								}
+							}
+							sayac[k] = 0
+						}
+						dokunulan = dokunulan[:0]
+						r.derin[pi], r.icteki[pi] = dr, ek
+					}
+					sonuclar[sira[si]] = r
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	for _, i := range sira {
 		kb := kabuklar[i]
 		kb.ebeveyn, kb.ortak = -1, -1
-		if bvh != nil {
-			// Her örnek nokta için tek ışın: daha büyük kapalı kabuklardan kaçının
-			// içinde olduğunu (iç içe derinlik) ve en içteki kapsayanı bul.
-			ornek := m.ornekNoktalar(kb, 8)
-			derin := make([]int, len(ornek))
-			icteki := make([]int, len(ornek))
-			for pi, p := range ornek {
-				bvh.Gez(p, pariteYonu, 1e-9, func(t int32) {
-					k := kabukNo[t]
-					if sayac[k] == 0 {
-						dokunulan = append(dokunulan, k)
-					}
-					sayac[k]++
-				})
-				dr, ek := 0, -1
-				for _, k := range dokunulan {
-					if konum[k] < si && !kabuklar[k].acik && sayac[k]%2 == 1 {
-						dr++
-						if ek < 0 || konum[k] > konum[ek] {
-							ek = int(k)
-						}
-					}
-					sayac[k] = 0
-				}
-				dokunulan = dokunulan[:0]
-				derin[pi], icteki[pi] = dr, ek
-			}
+		if kb.ek >= 0 {
+			kb.ortak, kb.derinlik = kb.ek, 0
+		} else if bvh != nil {
+			derin, icteki := sonuclar[i].derin, sonuclar[i].icteki
 			tutarli := true
 			for _, d := range derin {
 				if d != derin[0] {
@@ -216,6 +271,12 @@ func (m *Mesh) parcalariKur() {
 			parcaNo++
 		}
 	}
+	// Ekler, hedefleri sıralamada sonra gelse de hedefin parçasına girer
+	for _, kb := range kabuklar {
+		if kb.ek >= 0 && !kb.artik {
+			kb.parca = kabuklar[kb.ek].parca
+		}
+	}
 	m.Parcalar = make([]Parca, parcaNo)
 	for i := range m.Parcalar {
 		m.Parcalar[i] = Parca{
@@ -240,14 +301,19 @@ func (m *Mesh) parcalariKur() {
 	}
 	// Üçgenleri parçaya göre ardışık diz
 	yeni := make([][3]int32, 0, n)
+	m.Kabuklar = m.Kabuklar[:0]
+	m.UcgenKabuk = make([]int32, 0, n)
 	var hacim float64
 	for pi := range m.Parcalar {
 		p := &m.Parcalar[pi]
 		p.Bas = int32(len(yeni))
 		for _, i := range sira {
-			if kabuklar[i].parca == pi {
-				for _, t := range kabuklar[i].ucgenler {
+			if kb := kabuklar[i]; kb.parca == pi {
+				k := int32(len(m.Kabuklar))
+				m.Kabuklar = append(m.Kabuklar, KabukBilgi{Min: kb.min, Max: kb.max, Kapali: !kb.acik, Parca: pi, Hacim: math.Abs(kb.hacim), Gomulu: kb.ortak >= 0, Ek: kb.ek >= 0})
+				for _, t := range kb.ucgenler {
 					yeni = append(yeni, m.Ucgenler[t])
+					m.UcgenKabuk = append(m.UcgenKabuk, k)
 				}
 			}
 		}

@@ -37,6 +37,17 @@ func Kalinlik(ctx context.Context, m *mesh.Mesh, b *mesh.BVH, ilerleme *atomic.I
 	bas := time.Now()
 	n := len(m.Ucgenler)
 	sonuc := &KalinlikSonuc{Degerler: make([]float32, n)}
+	// Gömülü ekler (takviye kaburgası) ölçümde yok sayılır: ışın kaburga yüzüne çarpıp
+	// duvarı olduğundan ince göstermesin. Gövde duvarı kaburgasız (temkinli) ölçülür.
+	if ekVar(m) {
+		var govde []int32
+		for t := 0; t < n; t++ {
+			if !m.EkKabukUcgeni(int32(t)) {
+				govde = append(govde, int32(t))
+			}
+		}
+		b = mesh.BVHKurSecili(m, govde)
+	}
 	diag := m.Kosegen()
 	eps := math.Max(diag*1e-7, 1e-7) // kendi yüzeyine isabeti önlemek için
 	tMax := diag * 1.01
@@ -67,10 +78,15 @@ func Kalinlik(ctx context.Context, m *mesh.Mesh, b *mesh.BVH, ilerleme *atomic.I
 						sonuc.Degerler[t] = Olculemedi
 						continue
 					}
+					if m.EkKabukUcgeni(int32(t)) {
+						sonuc.Degerler[t] = IcYuz
+						continue
+					}
 					d := nr.Scale(-1)
 					o := m.Merkez(t)
 					cokKabuk := kontrol(int32(t))
-					if cokKabuk && b.MalzemeIcinde(o.Add(nr.Scale(eps*20))) {
+					// Yalnız sınır kutusu noktayı içeren kabuklar sayılır (sonuç tam aramayla aynı)
+					if cokKabuk && b.MalzemeIcindeKabuk(m, o.Add(nr.Scale(eps*20)), -1) {
 						sonuc.Degerler[t] = IcYuz
 						continue
 					}
@@ -79,7 +95,8 @@ func Kalinlik(ctx context.Context, m *mesh.Mesh, b *mesh.BVH, ilerleme *atomic.I
 					// olabilir (çakışan gövde, takviye kaburgası): malzeme bitene dek yürü.
 					for adim := 0; cokKabuk && is.Ucgen >= 0 && adim < 8; adim++ {
 						p := o.Add(d.Scale(is.T + eps*10))
-						if !b.MalzemeIcinde(p) {
+						// Malzeme hâlâ sürüyor mu (iç boşluk kabukları da sayılır)
+						if !b.MalzemeIcindeKabuk(m, p, -1) {
 							break
 						}
 						sonraki := b.EnYakin(o, d, is.T+eps*10, tMax, int32(t), true)
@@ -198,7 +215,9 @@ func parcaKontrolGerekli(m *mesh.Mesh) func(int32) bool {
 	}
 	gerek := make([]bool, len(m.Parcalar))
 	for i, p := range m.Parcalar {
-		if p.KabukSayisi > 1 {
+		// Gömülü küçük ekler (takviye kaburgası) parçayı çok kabuklu saymaz: onların
+		// yüzleri ölçülmez, gövde duvarı kaburgasız (temkinli) ölçülür.
+		if m.AnaKabukSayisi(i) > 1 {
 			gerek[i] = true
 			continue
 		}
@@ -224,4 +243,29 @@ func kutularKesisir(amin, amax, bmin, bmax mesh.Vec3) bool {
 		}
 	}
 	return true
+}
+
+// ekVar, mesh'te gömülü ek kabuk (takviye kaburgası) olup olmadığı.
+func ekVar(m *mesh.Mesh) bool {
+	for k := range m.Kabuklar {
+		if m.EkKabuk(int32(k)) {
+			return true
+		}
+	}
+	return false
+}
+
+// InceAlan, eşik altındaki ölçülmüş yüzey alanı (mm²); parca >= 0 ise yalnız o parçada.
+func InceAlan(m *mesh.Mesh, degerler []float32, esik float64, parca int) float64 {
+	bas, son := 0, len(degerler)
+	if parca >= 0 && parca < len(m.Parcalar) {
+		bas, son = int(m.Parcalar[parca].Bas), int(m.Parcalar[parca].Son)
+	}
+	var a float64
+	for t := bas; t < son; t++ {
+		if v := degerler[t]; v >= 0 && float64(v) < esik {
+			a += m.Alanlar[t]
+		}
+	}
+	return a
 }
