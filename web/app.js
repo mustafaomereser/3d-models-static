@@ -1629,11 +1629,11 @@ void main() {
   vNo = gl_VertexID / 3 + uBas;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`,
+    // Three.js GLSL3 önekinde çıktı (pc_fragColor) zaten tanımlı: gl_FragColor ona eşlenir
     fragmentShader: `flat in int vNo;
-out vec4 renk;
 void main() {
   int i = vNo + 1;
-  renk = vec4(float(i & 255), float((i >> 8) & 255), float((i >> 16) & 255), 255.0) / 255.0;
+  gl_FragColor = vec4(float(i & 255), float((i >> 8) & 255), float((i >> 16) & 255), 255.0) / 255.0;
 }`,
   });
 }
