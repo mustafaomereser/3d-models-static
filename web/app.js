@@ -2653,12 +2653,14 @@ function yukListeYaz() {
     d.className = 'yuk' + (i === durum.seciliYuk ? ' secili' : '') + (y.kirik ? ' kirik' : '');
     const uz = y.kok ? Math.hypot(y.uc[0] - y.kok[0], y.uc[1] - y.kok[1], y.uc[2] - y.kok[2]) : 0;
     d.innerHTML =
-      `<div class="yuk-ust"><input value="${kacis(y.ad)}" aria-label="Yük adı"><button class="dugme kucuk tehlike" title="Sil">Sil</button></div>` +
+      `<div class="yuk-ust"><input value="${kacis(y.ad)}" aria-label="Yük adı">${y.kirik && y.kok ? '<button class="dugme kucuk birincil" data-e="guclendir">Güçlendir ▾</button>' : ''}<button class="dugme kucuk tehlike" title="Sil">Sil</button></div>` +
       `<div class="yuk-alt"><select aria-label="Kuvvet yönü">${YON_SECENEK.map(([k, a]) => `<option value="${k}" ${k === y.yonTip ? 'selected' : ''}>${a}</option>`).join('')}</select>` +
       `<div class="sayi-girdi"><input type="number" min="0.1" step="1" value="${y.kuvvet}" aria-label="Kuvvet"><span>N</span></div></div>` +
       `<div class="yuk-not">${y.kok ? `Konsol kiriş: uç → kök ${fmt(uz, 1)} mm` : 'Kök yok: yalnız yön temelli risk'}</div>`;
     const ad = d.querySelector('.yuk-ust input');
-    const sil = d.querySelector('.yuk-ust button');
+    const sil = d.querySelector('.yuk-ust button.tehlike');
+    const gb = d.querySelector('[data-e=guclendir]');
+    if (gb) gb.onclick = (e) => { e.stopPropagation(); const r = gb.getBoundingClientRect(); kirikGuclendirMenu(i, r.left, r.bottom + 4); };
     const sec = d.querySelector('select');
     const kuv = d.querySelector('input[type=number]');
     ad.onchange = () => { y.ad = ad.value || `Yük ${i + 1}`; yukAnaliziniTetikle(); };
@@ -2673,6 +2675,25 @@ function yukListeYaz() {
     };
     kap.appendChild(d);
   });
+}
+
+// kirikGuclendirMenu: elle işaretlenen kırılma yeri için güçlendirme seçenekleri
+function kirikGuclendirMenu(i, x, y) {
+  const k = durum.yukler[i];
+  if (!k?.kok) return;
+  const parca = k.parca ?? parcaBul(k.kok);
+  const kapali = durum.model.parcalar[parca]?.kapali;
+  const L = Math.hypot(k.uc[0] - k.kok[0], k.uc[1] - k.kok[1], k.uc[2] - k.kok[2]);
+  const nokta = { parca, kok: k.kok, uc: k.uc, kalinlikMM: 1.5, uzunlukMM: L };
+  menuGoster($('baglamMenu'), x, y, [
+    { baslik: k.ad, alt: 'Elle işaretlenen kırılma yeri' },
+    { ad: 'Baskıda güçlendir: açık', alt: "Bu işaret varken 3MF'te bölge %100 dolgu, +2 duvar, yavaş basılır", simge: 'kalkan', devre: true, eylem: () => {} },
+    { ad: 'Köküne 1 mm kaburga ekle', alt: kapali ? 'Şekil değişir: kökteki keskin köşe dolar · Ctrl+Z' : 'Parça kapalı değil (watertight): güvenli değil', simge: 'sihir', devre: !kapali, eylem: () => duzenle({ islem: 'kok-takviye', parca, kok: k.kok, yaricap: 6, boyut: 1 }) },
+    { ad: 'Buradan test parçası (3MF)', alt: 'Yalnız bu bölge basılır, ayarları ucuza dene', simge: 'hedef', eylem: () => projeIndir([parca], true) },
+    { ad: 'Bu noktaya düşme testi', alt: '6 eksende tek düşüş hesabı', simge: 'dusme', eylem: () => { sekmeAc('dayanim'); dusmeHesapla(); } },
+    '-',
+    { ad: 'Göster', simge: 'hedef', eylem: () => { bolgeyeOdaklan({ merkez: k.kok, min: k.kok, max: k.kok }, 0xef4444); zayifParlat(nokta); } },
+  ]);
 }
 
 // yukleriCiz: her yük için ok, kök işareti, kiriş ekseni ve (varsa) ölçülen kesit
@@ -4079,7 +4100,7 @@ function zayifParlamaDurdur() {
 }
 function zayifParlat(i) {
   zayifParlamaDurdur();
-  const z = durum.zayif[i], grp = parcaGruplari[z?.parca];
+  const z = typeof i === 'object' ? i : durum.zayif[i], grp = parcaGruplari[z?.parca];
   if (!grp) return;
   const kok = v3(z.kok), uc = v3(z.uc);
   const L = Math.max(1, kok.distanceTo(uc));
