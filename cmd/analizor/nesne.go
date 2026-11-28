@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"fdm-analizor/internal/analiz"
 	"fdm-analizor/internal/mesh"
 	"fdm-analizor/internal/stl"
 )
@@ -21,27 +22,66 @@ type nesneIstek struct {
 	Parcalar []int  `json:"parcalar"` // işlem görecek gövdeler
 }
 
+// ekIpuclari, mesh'in her üçgeni için KurEk ipucu: gömülü ek (takviye kaburgası) kabuğundaki
+// üçgen, gövdesinin ilk ek olmayan üçgenini gösterir; diğerleri -1. Üçgenler aynı sırayla
+// yeniden kurulurken kaburgalar ışın testine girmeden doğru gövdeye bağlanır (yoksa binlerce
+// kaburgalı modelde kurulum dakikalar sürer).
+func ekIpuclari(m *mesh.Mesh) []int32 {
+	h := make([]int32, len(m.Ucgenler))
+	for i := range h {
+		h[i] = -1
+	}
+	for _, pr := range m.Parcalar {
+		hedef := int32(-1)
+		for t := pr.Bas; t < pr.Son; t++ {
+			if !m.EkKabukUcgeni(t) {
+				hedef = t
+				break
+			}
+		}
+		if hedef < 0 {
+			continue
+		}
+		for t := pr.Bas; t < pr.Son; t++ {
+			if m.EkKabukUcgeni(t) {
+				h[t] = hedef
+			}
+		}
+	}
+	return h
+}
+
 // parcaUcgenleri, verilen gövdelerin üçgenlerini kayma kadar ötelenmiş ham üçgenler olarak
-// ekler. hedef, KurEk ipucusudur: eski mesh'te gömülü ek (takviye kaburgası) olan kabuklar
-// yeni mesh'te de aynı gövdeye bağlansın diye gövdenin ilk ham üçgenini gösterir.
-func parcaUcgenleri(m *mesh.Mesh, parcalar []int, kayma mesh.Vec3, u []stl.Ucgen, hedef []int32) ([]stl.Ucgen, []int32) {
+// u'ya ekler; hedef'e KurEk ipuçlarını (yeni dizideki indekslerle) ekler. ham verilirse üçgenler
+// m ile aynı sıradaki o diziden alınır (ör. kalınlaştırılmış çorba).
+func parcaUcgenleri(m *mesh.Mesh, parcalar []int, kayma mesh.Vec3, u []stl.Ucgen, hedef []int32, ham []stl.Ucgen) ([]stl.Ucgen, []int32) {
+	ip := ekIpuclari(m)
 	for _, p := range parcalar {
 		if p < 0 || p >= len(m.Parcalar) {
 			continue
 		}
 		pr := m.Parcalar[p]
-		ilk := int32(len(u))
+		taban := int32(len(u)) - pr.Bas // eski indeks → yeni indeks
 		for t := pr.Bas; t < pr.Son; t++ {
 			var h stl.Ucgen
-			for k, v := range m.Ucgenler[t] {
-				q := m.Tepeler[v].Add(kayma)
-				h.V[k] = [3]float32{float32(q[0]), float32(q[1]), float32(q[2])}
+			if ham != nil {
+				h = ham[t]
+				for k := range h.V {
+					for j := 0; j < 3; j++ {
+						h.V[k][j] += float32(kayma[j])
+					}
+				}
+			} else {
+				for k, v := range m.Ucgenler[t] {
+					q := m.Tepeler[v].Add(kayma)
+					h.V[k] = [3]float32{float32(q[0]), float32(q[1]), float32(q[2])}
+				}
+				n := m.Normaller[t]
+				h.Normal = [3]float32{float32(n[0]), float32(n[1]), float32(n[2])}
 			}
-			n := m.Normaller[t]
-			h.Normal = [3]float32{float32(n[0]), float32(n[1]), float32(n[2])}
 			u = append(u, h)
-			if m.EkKabukUcgeni(t) {
-				hedef = append(hedef, ilk)
+			if ip[t] >= 0 {
+				hedef = append(hedef, ip[t]+taban)
 			} else {
 				hedef = append(hedef, -1)
 			}
@@ -102,8 +142,13 @@ func (s *sunucu) nesneYanit(w http.ResponseWriter, md *model, u []stl.Ucgen, hed
 	yeni := s.ekle(md.ad, md.bicim, ym)
 	yeni.ayarlar, yeni.kaynak = md.ayarlar, md.kaynak
 	eslem, kaynak := parcaEslemesi(md.m, ym, kopyaKayma)
+	// Gövdeler değişmeden taşındıysa kalınlık yeniden ölçülmez (2,3 M üçgende ~2 sn kazanç)
+	md.mu.Lock()
+	yeni.kalinlik = kalinlikTasi(md, ym, eslem, kaynak, kopyaKayma)
+	md.mu.Unlock()
 	oz := ozet(yeni)
 	oz["eslem"], oz["kaynak"] = eslem, kaynak
+	oz["kalinlikTasindi"] = yeni.kalinlik != nil
 	if ekle != nil {
 		ekle(ym, oz, eslem, kaynak)
 	}
@@ -157,14 +202,14 @@ func (s *sunucu) nesne(w http.ResponseWriter, r *http.Request) {
 		hataYaz(w, http.StatusBadRequest, "çoğaltılacak parça seçilmedi")
 		return
 	}
-	u, hedef := parcaUcgenleri(m, tut, mesh.Vec3{}, nil, nil)
+	u, hedef := parcaUcgenleri(m, tut, mesh.Vec3{}, nil, nil, nil)
 	var kk *mesh.Vec3
 	if len(kopya) > 0 {
 		// Kopyalar model uzayında yana ötelenir: üst üste binen kopya kaynaşıp bozulmasın.
 		// Tabladaki konumlarını arayüz ayrıca belirler.
 		k := mesh.Vec3{m.Max[0] - m.Min[0] + 20, 0, 0}
 		kk = &k
-		u, hedef = parcaUcgenleri(m, kopya, k, u, hedef)
+		u, hedef = parcaUcgenleri(m, kopya, k, u, hedef, nil)
 	}
 	s.nesneYanit(w, md, u, hedef, kk, nil)
 }
@@ -220,7 +265,7 @@ func (s *sunucu) nesneEkle(w http.ResponseWriter, r *http.Request) {
 	for i := range tum {
 		tum[i] = i
 	}
-	u, hedef := parcaUcgenleri(m, tum, mesh.Vec3{}, nil, nil)
+	u, hedef := parcaUcgenleri(m, tum, mesh.Vec3{}, nil, nil, nil)
 	u = append(u, ek...)
 	for range ek {
 		hedef = append(hedef, -1)
@@ -255,6 +300,57 @@ func (s *sunucu) nesneEkle(w http.ResponseWriter, r *http.Request) {
 		}
 		oz["ekNesneler"] = nesneler
 	})
+}
+
+// kalinlikTasi, eski sürümün kalınlık değerlerini yeni mesh'e gövde gövde kopyalar. Her gövde
+// eşlenmiş (tutulan ya da kopya) ve üçgen sırası aynı olmalı; değilse nil (yeniden ölçülür).
+func kalinlikTasi(eski *model, ym *mesh.Mesh, eslem, kaynak []int, kopyaKayma *mesh.Vec3) *analiz.KalinlikSonuc {
+	if eski.kalinlik == nil {
+		return nil
+	}
+	em := eski.m
+	tol := math.Max(em.Topo.WeldToleransi, ym.Topo.WeldToleransi)*4 + 1e-3
+	d := make([]float32, len(ym.Ucgenler))
+	for j, p := range ym.Parcalar {
+		o, k := eslem[j], mesh.Vec3{}
+		if o < 0 {
+			if o = kaynak[j]; o < 0 || kopyaKayma == nil {
+				return nil
+			}
+			k = *kopyaKayma
+		}
+		op := em.Parcalar[o]
+		n := p.Son - p.Bas
+		if op.Son-op.Bas != n || n == 0 {
+			return nil
+		}
+		for _, i := range []int32{0, n / 2, n - 1} {
+			if em.Merkez(int(op.Bas+i)).Add(k).Sub(ym.Merkez(int(p.Bas+i))).Len() > tol {
+				return nil
+			}
+		}
+		copy(d[p.Bas:p.Son], eski.kalinlik.Degerler[op.Bas:op.Son])
+	}
+	k := &analiz.KalinlikSonuc{Degerler: d, MinMM: math.Inf(1)}
+	var alan, top float64
+	for t, v := range d {
+		if v < 0 {
+			if v == -1 {
+				k.Olcmeyen++
+			}
+			continue
+		}
+		k.MinMM = math.Min(k.MinMM, float64(v))
+		alan += ym.Alanlar[t]
+		top += ym.Alanlar[t] * float64(v)
+	}
+	if alan > 0 {
+		k.OrtalamaMM = top / alan
+	}
+	if math.IsInf(k.MinMM, 1) {
+		k.MinMM = 0
+	}
+	return k
 }
 
 func suz(a []int, f func(int) bool) []int {

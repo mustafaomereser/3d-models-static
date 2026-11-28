@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -337,21 +338,90 @@ func takviyeUygula(m *mesh.Mesh, b *mesh.BVH, aci, boyut float64, sec []int, par
 			secili = append(secili, i)
 		}
 	}
+	// Zaten kaburgası olan köşeler atlanır: güçlendirme tekrar çalıştırılınca kaburga
+	// üstüne kaburga eklenmez (eskiden ikinci turda model şişip takılıyordu)
+	takviyeli := takviyeIzgarasi(m, boyut)
+	atlanan := 0
 	var kenarlar []int32
+	var sayi int
 	for _, i := range secili {
-		kenarlar = append(kenarlar, bolgeler[i].Kenarlar...)
+		kb := bolgeler[i]
+		if len(kb.Kenarlar) == 0 {
+			continue
+		}
+		if e := m.Kenarlar[kb.Kenarlar[0]]; m.EkKabukUcgeni(e.U[0]) || takviyeli(m, kb.Kenarlar) {
+			atlanan++
+			continue
+		}
+		kenarlar = append(kenarlar, kb.Kenarlar...)
+		sayi++
 	}
 	if len(kenarlar) == 0 {
+		if atlanan > 0 {
+			return nil, nil, fmt.Sprintf("Köşelerin hepsinde zaten takviye kaburgası var (%d köşe); yeniden eklenmedi.", atlanan), 0
+		}
 		return nil, nil, "", 0
 	}
 	govde := m.Corba(nil)
 	ek, hedef := mesh.TakviyeHedefli(m, kenarlar, boyut)
-	ipucu := make([]int32, len(govde), len(govde)+len(hedef))
-	for i := range ipucu {
-		ipucu[i] = -1
+	// Gövde üçgenleri mevcut kaburgalarıyla birlikte (ipuçları korunarak) aktarılır
+	ipucu := append(ekIpuclari(m), hedef...)
+	not := ""
+	if atlanan > 0 {
+		not = fmt.Sprintf(" %d köşede zaten kaburga vardı, atlandı.", atlanan)
 	}
-	ipucu = append(ipucu, hedef...)
-	return append(govde, ek...), ipucu, fmt.Sprintf("%d keskin iç köşe bölgesine (%d kenar) %.1f mm bacaklı üçgen takviye kaburgası eklendi.", len(secili), len(kenarlar), boyut), len(secili)
+	return append(govde, ek...), ipucu, fmt.Sprintf("%d keskin iç köşe bölgesine (%d kenar) %.1f mm bacaklı üçgen takviye kaburgası eklendi.%s", sayi, len(kenarlar), boyut, not), sayi
+}
+
+// takviyeIzgarasi, gömülü ek (kaburga) kabuklarının tepelerini ızgaraya koyar; dönen işlev
+// köşe bölgesinin kenarlarına bir kaburga tepesi yakınsa (zaten takviyeliyse) true verir.
+func takviyeIzgarasi(m *mesh.Mesh, boyut float64) func(*mesh.Mesh, []int32) bool {
+	h := math.Max(boyut, 0.5)
+	hucre := func(p mesh.Vec3) [3]int64 {
+		return [3]int64{int64(math.Floor(p[0] / h)), int64(math.Floor(p[1] / h)), int64(math.Floor(p[2] / h))}
+	}
+	izgara := map[[3]int64][]mesh.Vec3{}
+	for t := range m.Ucgenler {
+		if !m.EkKabukUcgeni(int32(t)) {
+			continue
+		}
+		for _, v := range m.Ucgenler[t] {
+			p := m.Tepeler[v]
+			k := hucre(p)
+			izgara[k] = append(izgara[k], p)
+		}
+	}
+	if len(izgara) == 0 {
+		return func(*mesh.Mesh, []int32) bool { return false }
+	}
+	yakin := func(p mesh.Vec3) bool {
+		c := hucre(p)
+		for dx := int64(-1); dx <= 1; dx++ {
+			for dy := int64(-1); dy <= 1; dy++ {
+				for dz := int64(-1); dz <= 1; dz++ {
+					for _, q := range izgara[[3]int64{c[0] + dx, c[1] + dy, c[2] + dz}] {
+						if q.Sub(p).Len() < h*0.6 {
+							return true
+						}
+					}
+				}
+			}
+		}
+		return false
+	}
+	return func(m *mesh.Mesh, kenarlar []int32) bool {
+		// Bölgenin birkaç kenarının ortasına bak; yarısından çoğu takviyeliyse bölge takviyelidir
+		adim := max(1, len(kenarlar)/8)
+		var bak, var_ int
+		for i := 0; i < len(kenarlar); i += adim {
+			e := m.Kenarlar[kenarlar[i]]
+			bak++
+			if yakin(m.Tepeler[e.A].Add(m.Tepeler[e.B]).Scale(0.5)) {
+				var_++
+			}
+		}
+		return var_*2 > bak
+	}
 }
 
 func seciliIndeksler(n int, sec []int) []int {
@@ -603,6 +673,7 @@ func ilk[T any](s []T, n int) []T {
 // otomatikIstek, "en sağlam hale getir" seçenekleri.
 type otomatikIstek struct {
 	istek
+	Parcalar    []int   `json:"parcalar"` // birden çok seçili gövde (boşsa Parca, o da -1 ise tümü)
 	Kalinlastir bool    `json:"kalinlastir"`
 	Takviye     bool    `json:"takviye"`
 	Yon         bool    `json:"yon"`
@@ -643,55 +714,108 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 	}
 	m := md.m
 	kal := md.kalinlik.Degerler
-	bvh := md.bvh
 	md.mu.Unlock()
+	adim := func(ad string) { log.Printf("otomatik: %s %v", ad, time.Since(bas)) }
+	adim("ilk değerlendirme")
 
+	// Hedef gövdeler: seçili parçalar, seçim yoksa tümü. Bütün düzenleme yalnız bu gövdelerden
+	// kurulan küçük bir alt mesh üzerinde yapılır; diğer gövdeler en sonda aynen eklenir.
+	hedef := hedefGovdeler(m, ist.Parcalar, ist.Parca)
+	hedefMi := make([]bool, len(m.Parcalar))
+	for _, p := range hedef {
+		hedefMi[p] = true
+	}
+	tumu := len(hedef) == len(m.Parcalar)
 	var aciklamalar []string
 	degisti := false
-	// Parça seçiliyse yalnız o parçanın bölgeleri işlenir (diğer parçalar dokunulmadan kalır)
+	altU, altH := parcaUcgenleri(m, hedef, mesh.Vec3{}, nil, nil, nil)
+	var alt *mesh.Mesh
 	if ist.Kalinlastir {
-		sec, bos := parcaInceBolgeleri(m, kal, ist.Esik, ist.Parca)
-		if bos {
-			aciklamalar = append(aciklamalar, "Bu parçada kalınlaştırılacak ince bölge yok.")
+		var sec []int
+		for i, b := range analiz.InceBolgeler(m, kal, ist.Esik) {
+			if len(b.Ucgenler) > 0 && hedefMi[m.ParcaBul(b.Ucgenler[0])] {
+				sec = append(sec, i)
+			}
+		}
+		if len(sec) == 0 {
+			aciklamalar = append(aciklamalar, "Kalınlaştırılacak ince bölge yok.")
 		} else if u, a, n := kalinlastirUygula(m, kal, ist.Esik, ist.Hedef, sec, ist.Koru, true); n > 0 {
+			adim("kalınlaştırma üretildi")
 			// Sonucu doğrula: düzensiz/açık mesh'lerde normal yönünde öteleme katlanma
 			// yaratıp duvarı inceltebilir. İnce alan gerçekten azalmadıysa uygulanmaz.
-			aday := mesh.Kur(u, 0)
-			ab := mesh.BVHKur(aday)
-			ak, err := analiz.Kalinlik(ctx, aday, ab, nil)
-			yp := parcaEsle(m, ist.Parca, aday)
-			once := analiz.InceAlan(m, kal, ist.Esik, ist.Parca)
-			if err == nil && analiz.InceAlan(aday, ak.Degerler, ist.Esik, yp) < once*0.97 {
-				sonra := analiz.InceAlan(aday, ak.Degerler, ist.Esik, yp)
-				m, bvh, kal = aday, ab, ak.Degerler
-				ist.Parca = yp
+			au, ah := parcaUcgenleri(m, hedef, mesh.Vec3{}, nil, nil, u)
+			aday := mesh.KurEk(au, 0, ah)
+			ak, err := analiz.Kalinlik(ctx, aday, mesh.BVHKur(aday), nil)
+			adim("kalınlaştırma doğrulandı")
+			var once float64
+			for _, p := range hedef {
+				once += analiz.InceAlan(m, kal, ist.Esik, p)
+			}
+			if err == nil && analiz.InceAlan(aday, ak.Degerler, ist.Esik, -1) < once*0.97 {
+				sonra := analiz.InceAlan(aday, ak.Degerler, ist.Esik, -1)
+				altU, altH, alt = au, ah, aday
 				aciklamalar = append(aciklamalar, a, fmt.Sprintf("İnce alan %.0f mm² → %.0f mm².", once, sonra))
 				degisti = true
 			} else {
-				aciklamalar = append(aciklamalar, "Kalınlaştırma bu parçada ince alanı azaltmadı (mesh düzensiz ya da açık; yüzeyler katlanıyor), uygulanmadı. Bu bölgeleri CAD'de kalınlaştırmak gerekir.")
+				aciklamalar = append(aciklamalar, "Kalınlaştırma ince alanı azaltmadı (mesh düzensiz ya da açık; yüzeyler katlanıyor), uygulanmadı. Bu bölgeleri CAD'de kalınlaştırmak gerekir.")
 			}
 		} else {
 			aciklamalar = append(aciklamalar, "Kalınlaştırılacak ince bölge yok.")
 		}
 	}
 	if ist.Takviye {
-		if bvh == nil {
-			bvh = mesh.BVHKur(m)
+		if alt == nil {
+			alt = mesh.KurEk(altU, 0, altH)
 		}
-		if u, ipucu, a, n := takviyeUygula(m, bvh, ist.KoseAci, ist.Boyut, nil, ist.Parca); n > 0 {
-			eski := m
-			m = mesh.KurEk(u, 0, ipucu)
-			ist.Parca = parcaEsle(eski, ist.Parca, m)
+		u, ipucu, a, n := takviyeUygula(alt, mesh.BVHKur(alt), ist.KoseAci, ist.Boyut, nil, -1)
+		adim("takviye üretildi")
+		if n > 0 {
+			altU, altH = u, ipucu
 			aciklamalar = append(aciklamalar, a)
 			degisti = true
+		} else if a != "" {
+			aciklamalar = append(aciklamalar, a)
 		} else {
 			aciklamalar = append(aciklamalar, "Kaburga gerektiren belirgin iç köşe yok (≤ 120° ve en az iki bacak boyu uzunlukta).")
 		}
 	}
+	yeniHedef := hedef
 	hedefMd := md
 	if degisti {
-		hedefMd = s.ekle(yeniAd(md.ad, "saglam"), md.bicim, m)
+		// Diğer gövdeler aynen + düzenlenmiş hedef gövdeler → tek kurulum (ipuçlarıyla hızlı)
+		var diger []int
+		for p := range m.Parcalar {
+			if !hedefMi[p] {
+				diger = append(diger, p)
+			}
+		}
+		u, h := parcaUcgenleri(m, diger, mesh.Vec3{}, nil, nil, nil)
+		off := int32(len(u))
+		for _, x := range altH {
+			if x >= 0 {
+				x += off
+			}
+			h = append(h, x)
+		}
+		yeni := mesh.KurEk(append(u, altU...), 0, h)
+		adim("model kuruldu")
+		yeniHedef = nil
+		for _, p := range hedef {
+			if q := parcaEsle(m, p, yeni); q >= 0 {
+				yeniHedef = append(yeniHedef, q)
+			}
+		}
+		hedefMd = s.ekle(yeniAd(md.ad, "saglam"), md.bicim, yeni)
 		hedefMd.devral(md)
+	}
+	// Yön: tek gövde ya da (birden çoksa) en büyük seçili gövde için; tümü seçiliyse bütün model
+	ist.Parca = -1
+	if !tumu {
+		for _, p := range yeniHedef {
+			if ist.Parca < 0 || hedefMd.m.Parcalar[p].HacimMM3 > hedefMd.m.Parcalar[ist.Parca].HacimMM3 {
+				ist.Parca = p
+			}
+		}
 	}
 
 	hedefMd.mu.Lock()
@@ -701,6 +825,7 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		hataYaz(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	adim("kalınlık")
 	var en, tum []analiz.YonAday
 	if ist.Yon {
 		en, tum = analiz.YonOner(hedefMd.m, k.Degerler, analiz.YonGirdi{
@@ -712,6 +837,7 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 			aciklamalar = append(aciklamalar, fmt.Sprintf("Baskı yönü %d aday arasından seçildi (skor %.2f).", len(tum), en[0].Skor))
 		}
 	}
+	adim("yön")
 	// Önerilen malzemeyle değerlendir (yük varsa en yüksek güvenlik katsayılı uygun malzeme)
 	sonra, err := s.degerlendir(ctx, hedefMd, ist.istek)
 	if err != nil {
@@ -751,6 +877,7 @@ func (s *sunucu) otomatik(w http.ResponseWriter, r *http.Request) {
 		"model":       oz,
 		"degisti":     degisti,
 		"parca":       ist.Parca, // düzenleme parça sırasını değiştirebilir: yeni indeks
+		"parcalar":    yeniHedef, // işlenen gövdelerin yeni indeksleri
 		"baskiYonu":   ist.BaskiYonu,
 		"yonlar":      en,
 		"malzeme":     onerilen,
@@ -829,4 +956,26 @@ func parcaEsle(eski *mesh.Mesh, p int, yeni *mesh.Mesh) int {
 		}
 	}
 	return en
+}
+
+// hedefGovdeler, istekteki gövde listesini doğrular; boşsa tek parça, o da yoksa tüm gövdeler.
+func hedefGovdeler(m *mesh.Mesh, liste []int, tek int) []int {
+	if len(liste) == 0 && tek >= 0 {
+		liste = []int{tek}
+	}
+	gor := make([]bool, len(m.Parcalar))
+	var out []int
+	for _, p := range liste {
+		if p >= 0 && p < len(m.Parcalar) && !gor[p] {
+			gor[p] = true
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		for p := range m.Parcalar {
+			out = append(out, p)
+		}
+	}
+	sort.Ints(out)
+	return out
 }

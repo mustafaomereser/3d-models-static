@@ -590,7 +590,9 @@ async function modelAc(ozet) {
   durum.alanlar = alan;
   durum.normaller = nrm;
   durum.pozisyon = poz;
-  durum.kalinlik = null;
+  // Nesne işleminde gövdeler aynen taşındıysa kalınlık hemen boyanır (sunucudan gelen beklenmez)
+  durum.kalinlik = durum.kalinlikTasinan?.length === nt ? durum.kalinlikTasinan : null;
+  durum.kalinlikTasinan = null;
   durum.tepeKonum = konum;
   durum.ucgenParca = ucgenParca;
   // Tepe → parça (sınır kutusu, köşe çizgileri ve sarkma için)
@@ -630,7 +632,7 @@ async function modelAc(ozet) {
   });
 
   yerlesimKur(ozet, devral);
-  kameraSifirla();
+  if (!devral) kameraSifirla();
   renkle();
   modelBilgiYaz(ozet);
   document.body.classList.remove('modelsiz');
@@ -2713,9 +2715,11 @@ function gecmisYaz() {
 // guclendirAc: otomatik güçlendirme penceresini açar; parça seçiliyse yalnız o parça işlenir
 function guclendirAc() {
   if (!durum.model) return;
-  const p = durum.seciliParca;
-  $('otoBaslik').textContent = p >= 0 ? `${parcaAdi(p)} parçasını güçlendir` : 'Tüm modeli güçlendir';
-  $('otoHedefMetin').textContent = p >= 0
+  const p = durum.seciliParca, n = durum.secim.size;
+  $('otoBaslik').textContent = p >= 0 ? `${parcaAdi(p)} parçasını güçlendir` : n > 1 ? `Seçili ${n} parçayı güçlendir` : 'Tüm modeli güçlendir';
+  $('otoHedefMetin').textContent = n > 1
+    ? 'Yalnız seçili parçalardaki ince duvarlar ve keskin iç köşeler işlenir; diğerleri değişmez. Daha önce kaburga eklenmiş köşeler atlanır. Yön en büyük seçili parçaya göre seçilir.'
+    : p >= 0
     ? 'Yalnız bu parçadaki ince duvarlar ve keskin iç köşeler işlenir; diğer parçalar değişmez. Yön önerisi de bu parçaya uygulanır.'
     : 'Tüm parçalardaki ince duvarlar ve keskin iç köşeler işlenir. Tek bir parçayı güçlendirmek için önce onu seçin (ya da parçaya sağ tıklayın).';
   $('otoHedef').value = durum.esik;
@@ -2734,6 +2738,7 @@ $('otoUygula').addEventListener('click', async () => {
   if (!durum.model) return;
   const govde = {
     ...ortakIstek(),
+    parcalar: [...durum.secim],
     kalinlastir: $('otoKalinlastir').checked,
     koru: $('otoKoru').checked,
     takviye: $('otoTakviye').checked,
@@ -2757,8 +2762,10 @@ $('otoUygula').addEventListener('click', async () => {
     if (j.malzeme) { durum.malzeme = j.malzeme; $('malzemeSec').value = j.malzeme; }
     if (j.degisti) {
       durum.yerlesimDevral = durum.yerlesim;
+      durum.secim = new Set();
       await modelYukle(j.model);
-      if (j.parca >= 0) parcaSec(j.parca); // düzenleme parça sırasını değiştirmiş olabilir
+      // Düzenleme parça sırasını değiştirmiş olabilir: işlenen gövdelerin yeni indeksleri
+      if (govde.parcalar.length && j.parcalar?.length) secimAyarla(j.parcalar);
     }
     if (govde.yon) yonUygula(j.baskiYonu);
     yonListeYaz();
@@ -3054,11 +3061,28 @@ async function nesneSonucu(j, ad, hedefPlaka) {
   durum.yukler = durum.yukler.filter((y) => y.parca == null || inv.has(y.parca)).map((y) => (y.parca == null ? y : { ...y, parca: inv.get(y.parca) }));
   geriEkle({ tur: 'model', ad, model: durum.model, anlik: yerlesimAnlik() });
   const yeniler = j.eslem.map((o, i) => (o < 0 ? i : -1)).filter((i) => i >= 0);
+  durum.kalinlikTasinan = kalinlikEsle(j);
   durum.secim = new Set();
   durum.yerlesimDevral = devral;
   await modelYukle(j);
   if (yeniler.length) secimAyarla(yeniler);
   return yeniler.length;
+}
+
+// kalinlikEsle: eski kalınlık değerlerini yeni sürümün gövdelerine kopyalar (her gövde eşli
+// ve aynı üçgen sayısındaysa); yoksa null ve kalınlık sunucudan gelir
+function kalinlikEsle(j) {
+  const eski = durum.kalinlik, ep = durum.model.parcalar;
+  if (!eski || !j.kalinlikTasindi) return null; // sunucu üçgen sırasının aynı kaldığını doğruladı
+  const son = j.parcalar.reduce((m, p) => Math.max(m, p.son), 0);
+  const d = new Float32Array(son);
+  for (let i = 0; i < j.parcalar.length; i++) {
+    const o = j.eslem[i] >= 0 ? j.eslem[i] : j.kaynak[i];
+    const p = j.parcalar[i], q = ep[o];
+    if (!q || q.son - q.bas !== p.son - p.bas) return null;
+    d.set(eski.subarray(q.bas, q.son), p.bas);
+  }
+  return d;
 }
 
 async function nesneIslem(islem, liste) {
@@ -3069,13 +3093,23 @@ async function nesneIslem(islem, liste) {
   if (islem === 'tut' && liste.length >= n) { bilgiGoster('Zaten yalnız bu parçalar var.'); return; }
   const ad = { sil: `Sil (${liste.length} parça)`, tut: `Yalnız ${liste.length} parçayı tut`, cogalt: `Çoğalt (${liste.length} parça)` }[islem];
   const bitir = isBaslat(`${ad}…`);
-  yukGoster(`${ad}: model yeniden kuruluyor…`, null);
+  // Anında geri bildirim: kalkacak gövdeler hemen gizlenir; sunucu yeni sürümü arka planda kurar
+  const s2 = new Set(liste);
+  const gizlenen = [];
+  if (islem !== 'cogalt') {
+    parcaGruplari.forEach((g, i) => { if (g.visible && (islem === 'sil') === s2.has(i)) { g.visible = false; gizlenen.push(g); } });
+    cokluIsaretTemizle();
+    isaretTemizle();
+    kirlet();
+  }
   try {
     const j = await jsonAl(`/api/model/${durum.model.id}/nesne`, { islem, parcalar: liste });
     await nesneSonucu(j, ad);
     bilgiGoster(islem === 'cogalt' ? `${liste.length} parça çoğaltıldı ve boş yere kondu.`
       : `${islem === 'sil' ? liste.length : n - liste.length} parça kaldırıldı. Dosyaya dokunulmadı; Ctrl+Z ile geri alabilirsiniz.`);
   } catch (err) {
+    for (const g of gizlenen) g.visible = true;
+    kirlet();
     $('yukleniyor').hidden = true;
     hataGoster(`${ad}: ${err.message}`);
   } finally {

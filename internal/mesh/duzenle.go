@@ -23,12 +23,36 @@ func Kalinlastir(m *Mesh, bolgeler []KalinlastirBolge, gecis float64, koru bool)
 	kaydir := make([]float64, nv)
 	komsu := m.tepeKomsulari()
 	nr := m.TepeNormalleri()
+	mt := yeniMesafeTampon(nv)
+	// Miktarı 0,02 mm'ye kadar aynı olan bölgeler tek Dijkstra'da birleşir: on binlerce küçük
+	// bölgede her biri için ayrı tarama yerine en fazla birkaç yüz tarama yapılır
+	// (yuvarlama yukarı: duvar hedefin altında kalmaz).
+	gruplar := map[int64]*KalinlastirBolge{}
+	var sira []int64
 	for _, b := range bolgeler {
 		if b.Miktar <= 0 || len(b.Ucgenler) == 0 {
 			continue
 		}
-		mesafe := cokKaynakliMesafe(m, komsu, b.Ucgenler, gecis)
-		for v, d := range mesafe {
+		k := int64(math.Ceil(b.Miktar / 0.02))
+		g, ok := gruplar[k]
+		if !ok {
+			g = &KalinlastirBolge{Miktar: float64(k) * 0.02}
+			gruplar[k] = g
+			sira = append(sira, k)
+		}
+		g.Ucgenler = append(g.Ucgenler, b.Ucgenler...)
+	}
+	birlesik := make([]KalinlastirBolge, 0, len(sira))
+	for _, k := range sira {
+		birlesik = append(birlesik, *gruplar[k])
+	}
+	for _, b := range birlesik {
+		if b.Miktar <= 0 || len(b.Ucgenler) == 0 {
+			continue
+		}
+		mt.hesapla(m, komsu, b.Ucgenler, gecis)
+		for _, v := range mt.dokunulan {
+			d := mt.d[v]
 			var w float64
 			if d == 0 {
 				w = 1
@@ -93,22 +117,43 @@ func (m *Mesh) tepeKomsulari() [][]int32 {
 	return k
 }
 
-// cokKaynakliMesafe, bölge tepelerinden (mesafe 0) kenarlar üzerinden en fazla
-// 'sinir' mm uzağa kadar jeodezik yaklaşık mesafeyi (Dijkstra) hesaplar.
-func cokKaynakliMesafe(m *Mesh, komsu [][]int32, ucgenler []int32, sinir float64) map[int32]float64 {
-	mesafe := map[int32]float64{}
-	pq := &oncelik{}
+// mesafeTampon, bölge başına Dijkstra için yeniden kullanılan tampon. Binlerce küçük
+// bölgede her seferinde harita/kuyruk ayırmak yerine (eskiden tüm modelde ~1 dk) dizi
+// kullanılır ve yalnız dokunulan tepeler sıfırlanır.
+type mesafeTampon struct {
+	d         []float64
+	dokunulan []int32
+	pq        oncelik
+}
+
+func yeniMesafeTampon(nv int) *mesafeTampon {
+	d := make([]float64, nv)
+	for i := range d {
+		d[i] = -1
+	}
+	return &mesafeTampon{d: d}
+}
+
+// hesapla, bölge tepelerinden (mesafe 0) kenarlar üzerinden en fazla 'sinir' mm uzağa
+// kadar jeodezik yaklaşık mesafeyi (Dijkstra) hesaplar; sonuç d[dokunulan] içindedir.
+func (mt *mesafeTampon) hesapla(m *Mesh, komsu [][]int32, ucgenler []int32, sinir float64) {
+	for _, v := range mt.dokunulan {
+		mt.d[v] = -1
+	}
+	mt.dokunulan = mt.dokunulan[:0]
+	mt.pq = mt.pq[:0]
 	for _, t := range ucgenler {
 		for _, v := range m.Ucgenler[t] {
-			if _, ok := mesafe[v]; !ok {
-				mesafe[v] = 0
-				heap.Push(pq, oge{v, 0})
+			if mt.d[v] < 0 {
+				mt.d[v] = 0
+				mt.dokunulan = append(mt.dokunulan, v)
+				heap.Push(&mt.pq, oge{v, 0})
 			}
 		}
 	}
-	for pq.Len() > 0 {
-		o := heap.Pop(pq).(oge)
-		if o.d > mesafe[o.v] {
+	for mt.pq.Len() > 0 {
+		o := heap.Pop(&mt.pq).(oge)
+		if o.d > mt.d[o.v] {
 			continue
 		}
 		for _, w := range komsu[o.v] {
@@ -116,13 +161,15 @@ func cokKaynakliMesafe(m *Mesh, komsu [][]int32, ucgenler []int32, sinir float64
 			if nd >= sinir {
 				continue
 			}
-			if eski, ok := mesafe[w]; !ok || nd < eski {
-				mesafe[w] = nd
-				heap.Push(pq, oge{w, nd})
+			if eski := mt.d[w]; eski < 0 || nd < eski {
+				if eski < 0 {
+					mt.dokunulan = append(mt.dokunulan, w)
+				}
+				mt.d[w] = nd
+				heap.Push(&mt.pq, oge{w, nd})
 			}
 		}
 	}
-	return mesafe
 }
 
 type oge struct {

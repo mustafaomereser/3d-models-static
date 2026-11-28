@@ -250,7 +250,8 @@ func (s *sunucu) kalinlikAkis(w http.ResponseWriter, r *http.Request) {
 	md.mu.Lock()
 	defer md.mu.Unlock()
 
-	if md.bvh == nil {
+	// Kalınlık önceki sürümden taşındıysa BVH de beklenmez (gerektiğinde kurulur)
+	if md.kalinlik == nil && md.bvh == nil {
 		olay("ilerleme", map[string]any{"asama": "BVH kuruluyor", "oran": 0})
 		bas := time.Now()
 		md.bvh = mesh.BVHKur(md.m)
