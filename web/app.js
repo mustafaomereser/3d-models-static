@@ -24,7 +24,8 @@ const durum = {
   yonOnerileri: [],
   parcaGorunur: [],
   seciliParca: -1,     // tek parça seçiliyse o; seçim yok ya da birden çoksa -1
-  secim: new Set(),     // seçili parçalar (Ctrl/Shift+tık, Ctrl+A)
+  secim: new Set(),
+  bekleyenGizli: new Set(), // sunucuda silinmeyi bekleyen gövdeler (anında gizlenir)     // seçili parçalar (Ctrl/Shift+tık, Ctrl+A)
   plakaKilit: new Set(), // kilitli plakalar: sığdırma ve taşıma bunlara dokunmaz
   yukler: [],           // {ad, uc, kok, yonTip, kuvvet, yuzeyN}
   seciliYuk: -1,
@@ -496,6 +497,7 @@ function dosyaYukle(dosya) {
     // Yeni dosya: oturum durumunu sıfırla
     durum.geri = [];
     durum.ileri = [];
+    durum.bekleyenGizli = new Set();
     durum.duzenlemeler = [];
     durum.yukler = [];
     durum.yukDegerlendirme = null;
@@ -513,7 +515,8 @@ async function modelYukle(ozet) {
   const secDevral = durum.yerlesimDevral ? [...durum.secim] : [];
   history.replaceState(null, "", `#model=${ozet.id}`);
   try {
-    yukGoster('Geometri alınıyor…', null);
+    // Düzenleme / nesne işlemi / geri al: perde yok, iş durum çubuğunda görünür
+    if (!durum.yerlesimDevral) yukGoster('Geometri alınıyor…', null);
     await modelAc(ozet);
   } catch (err) {
     hataGoster(`Model açılamadı: ${err.message}`);
@@ -715,7 +718,7 @@ function yerlesimKur(ozet, devral) {
     if (devral.kilit) durum.plakaKilit = new Set(devral.kilit);
     if (devral.gorunur?.length === p.length) {
       durum.parcaGorunur = devral.gorunur.slice();
-      parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
+      parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false && !durum.bekleyenGizli.has(i); });
     }
   } else {
     // Dosyadaki plaka ataması (3MF) ve plaka içindeki göreli konumlar korunur; her plaka kendi tablasına ortalanır
@@ -1366,7 +1369,7 @@ function secimOdaklan() {
 
 function parcaGorunurluk() {
   kirlet();
-  parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
+  parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false && !durum.bekleyenGizli.has(i); });
   tablaGuncelle();
 }
 // Model Bilgi ve Parçalar Bitir
@@ -1975,7 +1978,7 @@ function modelIsin(e) {
   const t = gpuSec(e);
   if (t < 0 || t >= durum.ucgenSayisi) return null;
   const pi = durum.ucgenParca[t];
-  if (durum.parcaGorunur[pi] === false) return null;
+  if (durum.parcaGorunur[pi] === false || durum.bekleyenGizli.has(pi)) return null;
   const r = tuval.getBoundingClientRect();
   isinci.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), kamera);
   const grp = parcaGruplari[pi];
@@ -2684,7 +2687,7 @@ function anlikUygula(a) {
     durum.parcaGorunur = a.gorunur.slice();
     durum.tabla = { ...a.tabla };
     tablaFormYaz();
-    parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
+    parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false && !durum.bekleyenGizli.has(i); });
     parcalariYerlestir(durum.yerlesim.map((_, i) => i));
     gizlileriSecimdenCikar();
     parcaListeYaz();
@@ -2706,6 +2709,7 @@ function anlikDevral(a) {
 }
 
 async function geriAl() {
+  await nesneZinciri;
   const a = durum.geri.pop();
   if (!a) return;
   if (a.tur === 'yerlesim') {
@@ -2723,6 +2727,7 @@ async function geriAl() {
 }
 
 async function ileriAl() {
+  await nesneZinciri;
   const a = durum.ileri.pop();
   if (!a) return;
   if (a.tur === 'yerlesim') {
@@ -3118,11 +3123,31 @@ async function nesneSonucu(j, ad, hedefPlaka) {
   geriEkle({ tur: 'model', ad, model: durum.model, anlik: yerlesimAnlik() });
   const yeniler = j.eslem.map((o, i) => (o < 0 ? i : -1)).filter((i) => i >= 0);
   durum.kalinlikTasinan = kalinlikEsle(j);
+  // Bu sırada yapılan seçim ve sırada bekleyen silmeler yeni indekslere taşınır
+  const tasi = (l) => l.map((i) => inv.get(i)).filter((i) => i != null);
+  const secimSonra = yeniler.length ? yeniler : tasi([...durum.secim]);
+  ileriEslem.set(durum.model.id, { id: j.id, inv });
+  durum.bekleyenGizli = new Set(tasi([...durum.bekleyenGizli]));
   durum.secim = new Set();
   durum.yerlesimDevral = devral;
   await modelYukle(j);
-  if (yeniler.length) secimAyarla(yeniler);
+  if (secimSonra.length) secimAyarla(secimSonra.filter((i) => !durum.bekleyenGizli.has(i)));
   return yeniler.length;
+}
+
+// Nesne işlemleri sıraya girer: art arda silmede her biri öncekinin sonucuna uygulanır
+// (eskiden ikinci istek eski sürüme gidip ilk silineni geri getiriyordu)
+let nesneZinciri = Promise.resolve();
+const ileriEslem = new Map(); // eski model id → { id: yeni id, inv: eski indeks → yeni indeks }
+function indeksTasi(liste, id) {
+  let l = liste;
+  while (durum.model && id !== durum.model.id) {
+    const e = ileriEslem.get(id);
+    if (!e) return [];
+    l = l.map((i) => e.inv.get(i)).filter((i) => i != null);
+    id = e.id;
+  }
+  return l;
 }
 
 // kalinlikEsle: eski kalınlık değerlerini yeni sürümün gövdelerine kopyalar (her gövde eşli
@@ -3141,32 +3166,38 @@ function kalinlikEsle(j) {
   return d;
 }
 
-async function nesneIslem(islem, liste) {
+function nesneIslem(islem, liste) {
   if (!durum.model || !liste.length) return;
-  liste = [...new Set(liste)];
-  const n = durum.model.parcalar.length;
-  if (islem === 'sil' && liste.length >= n) { bilgiGoster('Tüm parçalar silinemez; en az bir parça kalmalı.'); return; }
-  if (islem === 'tut' && liste.length >= n) { bilgiGoster('Zaten yalnız bu parçalar var.'); return; }
-  const ad = { sil: `Sil (${liste.length} parça)`, tut: `Yalnız ${liste.length} parçayı tut`, cogalt: `Çoğalt (${liste.length} parça)` }[islem];
-  const bitir = isBaslat(`${ad}…`);
-  // Anında geri bildirim: kalkacak gövdeler hemen gizlenir; sunucu yeni sürümü arka planda kurar
+  liste = [...new Set(liste)].filter((i) => !durum.bekleyenGizli.has(i));
+  if (!liste.length) return;
+  const n = durum.model.parcalar.length, kalan = n - durum.bekleyenGizli.size;
+  if (islem === 'sil' && liste.length >= kalan) { bilgiGoster('Tüm parçalar silinemez; en az bir parça kalmalı.'); return; }
+  if (islem === 'tut' && liste.length >= kalan) return;
+  // Anında: kalkacak gövdeler gizlenir, seçimden çıkar; sunucu işi sırayla arka planda yapar
+  const id0 = durum.model.id;
   const s2 = new Set(liste);
-  const gizlenen = [];
-  if (islem !== 'cogalt') {
-    parcaGruplari.forEach((g, i) => { if (g.visible && (islem === 'sil') === s2.has(i)) { g.visible = false; gizlenen.push(g); } });
-    cokluIsaretTemizle();
-    isaretTemizle();
-    kirlet();
+  const gizle = islem === 'sil' ? liste : islem === 'tut' ? durum.model.parcalar.map((_, i) => i).filter((i) => !s2.has(i)) : [];
+  if (gizle.length) {
+    for (const i of gizle) durum.bekleyenGizli.add(i);
+    parcaGorunurluk();
+    secimAyarla([...durum.secim].filter((i) => !durum.bekleyenGizli.has(i)));
   }
+  const is = nesneZinciri.then(() => nesneCalistir(islem, liste, id0, gizle));
+  nesneZinciri = is.catch(() => {});
+  return is;
+}
+
+async function nesneCalistir(islem, liste, id0, gizle) {
+  const l = indeksTasi(liste, id0);
+  const ad = { sil: `Sil (${l.length} parça)`, tut: `Yalnız ${l.length} parçayı tut`, cogalt: `Çoğalt (${l.length} parça)` }[islem];
+  if (!l.length) return;
+  const bitir = isBaslat(`${ad}…`);
   try {
-    const j = await jsonAl(`/api/model/${durum.model.id}/nesne`, { islem, parcalar: liste });
+    const j = await jsonAl(`/api/model/${durum.model.id}/nesne`, { islem, parcalar: l });
     await nesneSonucu(j, ad);
-    bilgiGoster(islem === 'cogalt' ? `${liste.length} parça çoğaltıldı ve boş yere kondu.`
-      : `${islem === 'sil' ? liste.length : n - liste.length} parça kaldırıldı. Dosyaya dokunulmadı; Ctrl+Z ile geri alabilirsiniz.`);
   } catch (err) {
-    for (const g of gizlenen) g.visible = true;
-    kirlet();
-    $('yukleniyor').hidden = true;
+    for (const i of indeksTasi(gizle, id0)) durum.bekleyenGizli.delete(i);
+    parcaGorunurluk();
     hataGoster(`${ad}: ${err.message}`);
   } finally {
     bitir();
@@ -3176,6 +3207,7 @@ async function nesneIslem(islem, liste) {
 // objeEkle: başka bir dosyayı mevcut sahneye ekler (seçili parçanın plakasına)
 async function objeEkle(dosya) {
   if (!durum.model) { dosyaYukle(dosya); return; }
+  await nesneZinciri; // sıradaki silmeler önce bitsin
   const bitir = isBaslat(`Ekleniyor: ${dosya.name}`);
   yukGoster(`Ekleniyor: ${dosya.name}`, null);
   try {
@@ -3324,7 +3356,8 @@ async function profilGetir() {
     const kritik = bul.filter((x) => x.seviye === 'kritik').length, uyari = bul.filter((x) => x.seviye === 'uyari').length;
     rozetYaz('rozetBaski', kritik || uyari, kritik ? '' : 'uyari');
     $('ozetProfil').innerHTML = kritik ? `<span class="kirmizi-metin">${kritik} kritik</span>${uyari ? ` · ${uyari} uyarı` : ''}` : uyari ? `${uyari} uyarı` : '<span class="iyi-metin">sorun yok</span>';
-    if (kritik) bilgiGoster(`Dilimleyici profilinde ${kritik} kritik sorun bulundu (Baskı sekmesi).`);
+    if (kritik && profilGetir.son !== durum.model?.ad) bilgiGoster(`Dilimleyici profilinde ${kritik} kritik sorun bulundu (Baskı sekmesi).`);
+    profilGetir.son = durum.model?.ad;
     $('profilSonuc').innerHTML = bul.length
       ? bul.map((x) => `<div class="bulgu ${x.seviye}"><h4><span>${kacis(x.baslik)}</span><span class="deger">${kacis(x.deger)}</span></h4>` +
         `<p>${kacis(x.aciklama)}</p><p class="oneri">→ ${kacis(x.oneri)}</p></div>`).join('')
