@@ -3098,6 +3098,9 @@ $('otoUygula').addEventListener('click', async () => {
     } else if (govde.yon) yonUygula(j.baskiYonu);
     yonListeYaz();
     sonuc.innerHTML = otoSonucYaz(j);
+    // Zayıf noktalar: dirsek (şekil) ve baskıda güçlendirme (işaret)
+    const ekNot = await otoZayifAdim(govde.parcalar);
+    if (ekNot.length) sonuc.insertAdjacentHTML('beforeend', `<ul class="gecmis">${ekNot.map((a) => `<li>${kacis(a)}</li>`).join('')}</ul>`);
     $('otoUygula').hidden = true;
     $('otoAktar').hidden = false;
   } catch (err) {
@@ -3106,6 +3109,45 @@ $('otoUygula').addEventListener('click', async () => {
     $('otoSecenek').hidden = false;
   }
 });
+
+// otoZayifAdim: "en sağlam hale getir"in zayıf nokta adımları; açıklama satırları döner
+async function otoZayifAdim(parcalar) {
+  const notlar = [];
+  const dirsek = $('otoDirsek').checked, isaret = $('otoZayifIsaret').checked;
+  if (!dirsek && !isaret) return notlar;
+  const hedef = parcalar?.length ? parcalar : durum.parcaGorunur.map((g, i) => (g && !durum.yerlesim[i].rol ? i : -1)).filter((i) => i >= 0);
+  let noktalar = null;
+  if (dirsek) {
+    try {
+      const j = await jsonAl(`/api/model/${durum.model.id}/duzenle`, { islem: 'zayif-dirsek', parcalar: hedef, yonler: zayifYonler(), malzeme: durum.malzeme, maksN: 150 });
+      geriEkle({ tur: 'model', ad: 'Zayıf noktalara dirsek', model: durum.model, aciklama: j.aciklama });
+      durum.duzenlemeler.push(j.aciklama);
+      durum.yerlesimDevral = durum.yerlesim;
+      await modelYukle(j);
+      noktalar = j.noktalar || [];
+      notlar.push(j.aciklama);
+    } catch (err) {
+      notlar.push(`Dirsek: ${err.message}`);
+    }
+  }
+  if (isaret) {
+    try {
+      // Tüm zayıf noktalar (dirsek eklenemeyen açık parçadakiler de) baskıda güçlendirilir
+      noktalar = (await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar: hedef, yonler: zayifYonler(), maks: 15 })).noktalar || [];
+      let n = 0;
+      for (const z of noktalar.filter((x) => x.kuvvetN < 150)) {
+        // Aynı yerde zaten kırılma işareti varsa tekrar eklenmez
+        if (durum.yukler.some((y) => y.kirik && y.kok && Math.hypot(y.kok[0] - z.kok[0], y.kok[1] - z.kok[1], y.kok[2] - z.kok[2]) < 4)) continue;
+        durum.yukler.push({ ad: `Zayıf nokta (oto) ${++n}`, kirik: true, kok: z.kok, uc: z.uc, yonTip: 'bastir', kuvvet: 30, yuzeyN: z.yanal, parca: z.parca });
+      }
+      if (n) { yukleriCiz(); yukListeYaz(); oturumKaydetZamanla(); }
+      notlar.push(n ? `${n} zayıf nokta kırılma yeri olarak işaretlendi: 3MF'te bu bölgeler %100 dolgu, +2 duvar, yavaş basılır.` : 'Baskıda güçlendirilecek yeni zayıf nokta yok.');
+    } catch (err) {
+      notlar.push(`Zayıf noktalar: ${err.message}`);
+    }
+  }
+  return notlar;
+}
 
 function otoSonucYaz(j) {
   const o = j.once, s = j.sonra;

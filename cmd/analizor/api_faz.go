@@ -283,6 +283,11 @@ type duzenleIstek struct {
 	Parca   int       `json:"parca"`
 	Kok     mesh.Vec3 `json:"kok"`
 	Yaricap float64   `json:"yaricap"`
+	// "zayif-dirsek": otomatik bulunan zayıf noktaların hepsinin köküne kaburga
+	Parcalar []int                `json:"parcalar"`
+	Yonler   map[string]mesh.Vec3 `json:"yonler"`
+	Malzeme  string               `json:"malzeme"`
+	MaksN    float64              `json:"maksN"` // bu kuvvetten önce kopan çıkıntılar (varsayılan 150 N)
 }
 
 // kalinlastirUygula, ince bölgeleri hedef kalınlığa getirir; yeni üçgenler ve açıklama döner.
@@ -418,6 +423,71 @@ func kokTakviye(m *mesh.Mesh, b *mesh.BVH, parca int, kok mesh.Vec3, yaricap, bo
 	return append(govde, ek...), ipucu, fmt.Sprintf("Zayıf noktanın köküne %.1f mm bacaklı kaburga eklendi (%d kenar).", boyut, len(kenarlar)), ""
 }
 
+// zayifDirsek, verilen parçalardaki (boş: hepsi) zayıf çıkıntıları bulur ve maksN'den önce
+// kopanların köküne kalınlığa göre 0,6–1,5 mm dirsek (üçgen kaburga) ekler. Açık gövdeler ve
+// zaten kaburgalı kökler atlanır. Dirsek eklenen noktalar da döner (istemci baskıda güçlendirir).
+func zayifDirsek(m *mesh.Mesh, b *mesh.BVH, parcalar []int, yon func(int) mesh.Vec3, mz analiz.Malzeme, maksN float64) ([]stl.Ucgen, []int32, string, []analiz.ZayifNokta, string) {
+	noktalar := analiz.ZayifNoktalar(m, b, parcalar, yon, mz, 40)
+	koseler := analiz.KeskinIcKoseler(m, 120, b)
+	takviyeli := takviyeIzgarasi(m, 1)
+	govde := m.Corba(nil)
+	ipucu := ekIpuclari(m)
+	var ekler []stl.Ucgen
+	var secilen []analiz.ZayifNokta
+	acik, zaten := 0, 0
+	for _, z := range noktalar {
+		if z.KuvvetN >= maksN {
+			continue
+		}
+		if !m.Parcalar[z.Parca].Kapali {
+			acik++
+			continue
+		}
+		p := m.Parcalar[z.Parca]
+		r := math.Max(3.5, z.KalinlikMM*1.5+2)
+		var kenarlar []int32
+		for _, kk := range koseler {
+			e := m.Kenarlar[kk.Kenar]
+			if e.U[0] < p.Bas || e.U[0] >= p.Son || m.EkKabukUcgeni(e.U[0]) {
+				continue
+			}
+			if m.Tepeler[e.A].Add(m.Tepeler[e.B]).Scale(0.5).Sub(z.Kok).Len() <= r {
+				kenarlar = append(kenarlar, kk.Kenar)
+			}
+		}
+		if len(kenarlar) == 0 {
+			continue
+		}
+		if takviyeli(m, kenarlar) {
+			zaten++
+			continue
+		}
+		boyut := math.Max(0.6, math.Min(1.5, z.KalinlikMM*0.6))
+		ek, hedef := mesh.TakviyeHedefli(m, kenarlar, boyut)
+		ekler = append(ekler, ek...)
+		ipucu = append(ipucu, hedef...)
+		secilen = append(secilen, z)
+	}
+	if len(secilen) == 0 {
+		neden := fmt.Sprintf("%.0f N'den önce kopan zayıf nokta bulunamadı", maksN)
+		if acik > 0 {
+			neden += fmt.Sprintf("; %d nokta kapalı olmayan (watertight değil) parçada, şekle dokunulmadı", acik)
+		}
+		if zaten > 0 {
+			neden += fmt.Sprintf("; %d noktada zaten dirsek var", zaten)
+		}
+		return nil, nil, "", nil, neden + "."
+	}
+	not := ""
+	if acik > 0 {
+		not += fmt.Sprintf(" %d nokta kapalı olmayan parçada olduğu için atlandı (baskıda güçlendirilir).", acik)
+	}
+	if zaten > 0 {
+		not += fmt.Sprintf(" %d noktada zaten dirsek vardı.", zaten)
+	}
+	return append(govde, ekler...), ipucu, fmt.Sprintf("%d zayıf noktanın köküne dirsek eklendi.%s", len(secilen), not), secilen, ""
+}
+
 // takviyeIzgarasi, gömülü ek (kaburga) kabuklarının tepelerini ızgaraya koyar; dönen işlev
 // köşe bölgesinin kenarlarına bir kaburga tepesi yakınsa (zaten takviyeliyse) true verir.
 func takviyeIzgarasi(m *mesh.Mesh, boyut float64) func(*mesh.Mesh, []int32) bool {
@@ -508,12 +578,21 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 	if ist.Boyut <= 0 {
 		ist.Boyut = 2.5
 	}
+	var mz analiz.Malzeme
+	if ist.Islem == "zayif-dirsek" {
+		var err error
+		if mz, _, err = s.malzemeSec(ist.Malzeme); err != nil {
+			hataYaz(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	md.mu.Lock()
 	var (
 		u        []stl.Ucgen
 		ipucu    []int32
 		aciklama string
 		ad       string
+		noktalar []analiz.ZayifNokta
 	)
 	switch ist.Islem {
 	case "kalinlastir":
@@ -537,6 +616,19 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ad = "takviyeli"
+	case "zayif-dirsek":
+		if ist.MaksN <= 0 {
+			ist.MaksN = 150
+		}
+		zi := zayifIstek{Yonler: ist.Yonler}
+		var hata string
+		u, ipucu, aciklama, noktalar, hata = zayifDirsek(md.m, md.bvhHazirla(), ist.Parcalar, zi.yon(mesh.Vec3{0, 0, 1}), mz, ist.MaksN)
+		if hata != "" {
+			md.mu.Unlock()
+			hataYaz(w, http.StatusBadRequest, hata)
+			return
+		}
+		ad = "dirsekli"
 	default:
 		md.mu.Unlock()
 		hataYaz(w, http.StatusBadRequest, "bilinmeyen işlem")
@@ -552,6 +644,9 @@ func (s *sunucu) duzenle(w http.ResponseWriter, r *http.Request) {
 	log.Printf("düzenleme (%s): %s", ist.Islem, aciklama)
 	oz := ozet(yeni)
 	oz["aciklama"] = analiz.Virgul(aciklama)
+	if noktalar != nil {
+		oz["noktalar"] = noktalar
+	}
 	jsonYaz(w, http.StatusOK, oz)
 }
 

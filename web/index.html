@@ -480,6 +480,10 @@
         <label class="anahtar-satir"><input type="checkbox" id="otoYon" checked><span class="anahtar"></span>En iyi baskı yönünü seç</label>
         <div class="secenek-alt soluk">Modelin şekli değişmez; yalnız tablada nasıl duracağı. İşaretlenen kırılma ve yükler dahil edilir.</div>
       </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoZayifIsaret" checked><span class="anahtar"></span>Zayıf noktaları bul ve baskıda güçlendir</label>
+        <div class="secenek-alt soluk">Tırnak, klips gibi ince çıkıntılar kırılma yeri olarak işaretlenir: 3MF'te o bölgeler %100 dolgu, +2 duvar, yavaş basılır. Şekle dokunmaz.</div>
+      </div>
       <p class="dipnot">Malzeme ve dilimleyici ayarı önerisi (duvar, katman, dolgu) her durumda hazırlanır; şekle dokunmaz.</p>
       <div class="menu-grup">Şekli değiştiren düzenlemeler (isteğe bağlı)</div>
       <p class="dipnot kirmizi-metin">Modelin geometrisini değiştirir. Yalnız kapalı (watertight) parçalara uygulanır; açık / delikli mesh'ler olduğu gibi kalır.</p>
@@ -489,6 +493,10 @@
           <div class="sayi-girdi dar"><input type="number" id="otoHedef" min="0.4" max="10" step="0.1" value="1.6"><span>mm</span></div>
           <label class="onay"><input type="checkbox" id="otoKoru" checked> Dış ölçüyü koru</label>
         </div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="otoDirsek"><span class="anahtar"></span>Zayıf noktaların köküne dirsek ekle</label>
+        <div class="secenek-alt soluk">Kolay kopan çıkıntıların dibindeki keskin köşeye kalınlığa göre 0,6–1,5 mm üçgen dolgu; çatlak başlangıcı kalkar. Yalnız kapalı parçalarda.</div>
       </div>
       <div class="secenek">
         <label class="anahtar-satir"><input type="checkbox" id="otoTakviye"><span class="anahtar"></span>Keskin iç köşelere takviye kaburgası</label>
