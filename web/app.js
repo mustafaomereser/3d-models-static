@@ -597,6 +597,8 @@ async function modelAc(ozet) {
   durum.pozisyon = poz;
   // Nesne işleminde gövdeler aynen taşındıysa kalınlık hemen boyanır (sunucudan gelen beklenmez)
   durum.kalinlik = durum.kalinlikTasinan?.length === nt ? durum.kalinlikTasinan : null;
+  durum.zayif = [];
+  if (typeof zayifCiz === 'function') { zayifCiz(); $('zayifListe').innerHTML = ''; $('ozetZayif').textContent = ''; }
   durum.kalinlikTasinan = null;
   durum.tepeKonum = konum;
   durum.ucgenParca = ucgenParca;
@@ -649,7 +651,7 @@ async function modelAc(ozet) {
     $('sbModel').textContent = `${tamSayi(nt)} üçgen · ${fmt(x1 - x0, 1)} × ${fmt(y1 - y0, 1)} × ${fmt(z1 - z0, 1)} · ${fmt(ozet.topo.hacimMM3 / 1000, 1)} cm³`;
   }
   secimDurumYaz();
-  for (const id of ['kalinlikDugme', 'yonOner', 'yukEkle', 'kirikIsaretle', 'dusmeHesapla', 'disaAktar', 'otomatikAc', 'guclendirDugme']) $(id).disabled = false;
+  for (const id of ['zayifBul', 'dusmeSim', 'kalinlikDugme', 'yonOner', 'yukEkle', 'kirikIsaretle', 'dusmeHesapla', 'disaAktar', 'otomatikAc', 'guclendirDugme']) $(id).disabled = false;
   profilGetir();
   geriDurumYaz();
 }
@@ -3510,6 +3512,230 @@ function dusmeYaz(d) {
   $('dusmeSonuc').innerHTML = h;
 }
 // Düşme Testi Bitir
+
+// === Zayıf Noktalar ve Düşme Simülasyonu Başla ===
+let zayifNesneleri = [];
+durum.zayif = [];
+
+// zayifYonler: her parçanın baskı yönü (katman normali, model koordinatı)
+function zayifYonler() {
+  const y = {};
+  (durum.yerlesim || []).forEach((x, i) => { if (x?.yon) y[i] = x.yon; });
+  return y;
+}
+
+// kgYazi: kuvveti "≈ X kg" olarak (ucuna asılan ağırlık gibi) anlatır
+const kgYazi = (N) => `${fmt(N / 9.81, N < 98 ? 1 : 0)} kg`;
+
+async function zayifBul() {
+  if (!durum.model) return;
+  const b = $('zayifBul');
+  b.disabled = true;
+  const bitir = isBaslat('Zayıf noktalar aranıyor…');
+  try {
+    const parcalar = durum.secim.size ? [...durum.secim] : durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
+    const j = await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar, yonler: zayifYonler(), maks: 10 });
+    durum.zayif = j.noktalar || [];
+    zayifYaz();
+    zayifCiz();
+    if (!durum.zayif.length) bilgiGoster('Belirgin ince çıkıntı bulunamadı.');
+  } catch (err) {
+    hataGoster(`Zayıf noktalar: ${err.message}`);
+  } finally {
+    b.disabled = false;
+    bitir();
+  }
+}
+$('zayifBul').addEventListener('click', zayifBul);
+
+function zayifYaz() {
+  const kap = $('zayifListe');
+  kap.innerHTML = '';
+  $('ozetZayif').textContent = durum.zayif.length ? `${durum.zayif.length} aday` : '';
+  durum.zayif.forEach((z, i) => {
+    const d = document.createElement('div');
+    d.className = 'yuk zayif-oge';
+    const sev = z.kuvvetN < 60 ? 'kırılır' : z.kuvvetN < 150 ? 'riskli' : '';
+    d.innerHTML = `<div class="yuk-ust"><b>${i + 1}. ${kacis(parcaAdi(z.parca))}</b>${rozet(sev, z.kuvvetN < 60 ? 'yüksek risk' : z.kuvvetN < 150 ? 'orta' : 'düşük')}</div>
+      <div class="yuk-not">Ucuna yandan yaklaşık <b>${kgYazi(z.kuvvetN)}</b> yük gelirse kopar (${fmt(z.kuvvetN, 0)} N). ${kacis(z.neden)}.</div>
+      <div class="risk-cubuk"><i style="width:${Math.round(z.risk)}%"></i></div>
+      <div class="dugme-satir"><button class="dugme kucuk" data-e="goster">Göster</button><button class="dugme kucuk tehlike" data-e="isaretle">Kırılma olarak işaretle</button></div>`;
+    d.querySelector('[data-e=goster]').onclick = (e) => { e.stopPropagation(); zayifGoster(i); };
+    d.querySelector('[data-e=isaretle]').onclick = (e) => { e.stopPropagation(); zayifIsaretle(i); };
+    d.onclick = () => zayifGoster(i);
+    kap.appendChild(d);
+  });
+}
+
+// zayifCiz: her adayı kökten uca turuncu çubuk + numaralı nokta olarak gösterir
+function zayifCiz() {
+  for (const c of zayifNesneleri) { c.parent?.remove(c); c.geometry?.dispose(); c.material?.dispose(); }
+  zayifNesneleri = [];
+  durum.zayif.forEach((z, i) => {
+    const grp = parcaGruplari[z.parca];
+    if (!grp) return;
+    const renk = z.kuvvetN < 60 ? 0xef4444 : z.kuvvetN < 150 ? 0xf59e0b : 0xeab308;
+    const r = Math.max(0.8, Math.min(3, z.kalinlikMM));
+    const top = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshBasicMaterial({ color: renk, depthTest: false, transparent: true, opacity: 0.9 }));
+    top.position.copy(v3(z.kok));
+    top.renderOrder = 6;
+    const cizgi = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3(z.kok), v3(z.uc)]), new THREE.LineBasicMaterial({ color: renk, depthTest: false }));
+    cizgi.renderOrder = 6;
+    grp.add(top, cizgi);
+    zayifNesneleri.push(top, cizgi);
+  });
+  kirlet();
+}
+
+function zayifGoster(i) {
+  const z = durum.zayif[i];
+  if (!z) return;
+  const grp = parcaGruplari[z.parca];
+  grp.updateMatrixWorld(true);
+  const p = v3(z.kok).applyMatrix4(grp.matrixWorld);
+  const uz = Math.max(40, z.uzunlukMM * 6);
+  const yon = kamera.position.clone().sub(kontrol.target).normalize();
+  kontrol.target.copy(p);
+  kamera.position.copy(p).addScaledVector(yon, uz);
+  kontrol.update();
+  kirlet();
+}
+
+// zayifIsaretle: adayı gerçek kırılma noktası olarak ekler (3MF ayar kutusu, test parçası, yön önerisi kullanır)
+function zayifIsaretle(i) {
+  const z = durum.zayif[i];
+  if (!z) return;
+  const sayi = durum.yukler.filter((y) => y.kirik).length + 1;
+  yukTamamla({ ad: `Kırılma ${sayi} (otomatik ${i + 1})`, kirik: true, kok: z.kok, uc: z.uc, yonTip: 'bastir', kuvvet: 30, yuzeyN: z.yanal, parca: z.parca });
+  bilgiGoster(`Zayıf nokta ${i + 1} kırılma olarak işaretlendi: 3MF aktarımında güçlendirilir, test parçası buradan çıkar.`);
+}
+
+// --- Monte Carlo düşme ---
+async function dusmeSim() {
+  if (!durum.model) return;
+  // Hedef: seçili parça; yoksa en büyük görünen parça
+  let hedef = durum.seciliParca;
+  if (!(hedef >= 0)) {
+    const p = durum.model.parcalar;
+    hedef = p.map((x, i) => i).filter((i) => durum.parcaGorunur[i]).sort((a, b) => p[b].hacimMM3 - p[a].hacimMM3)[0];
+  }
+  if (hedef == null) return;
+  const b = $('dusmeSim');
+  b.disabled = true;
+  const bitir = isBaslat('500 düşüş simüle ediliyor…');
+  try {
+    const j = await jsonAl(`/api/model/${durum.model.id}/dusme-sim`, {
+      ...ortakIstek(), hedef, yonler: zayifYonler(), sayi: 500,
+      yukseklikM: (Number($('dusmeYukseklik').value) || 100) / 100,
+      ekKutleG: Number($('ekKutle').value) || 0,
+      temasK: Number($('temasK').value) || 2000,
+    });
+    durum.zayif = j.noktalar || [];
+    zayifYaz();
+    zayifCiz();
+    dusmeSimYaz(j, hedef);
+    if (j.sim?.ornekler?.length) dusmeAnimasyon(hedef, j.sim.ornekler, Number($('dusmeYukseklik').value) || 100);
+  } catch (err) {
+    hataGoster(`Düşme simülasyonu: ${err.message}`);
+  } finally {
+    b.disabled = false;
+    bitir();
+  }
+}
+$('dusmeSim').addEventListener('click', dusmeSim);
+
+function dusmeSimYaz(j, hedef) {
+  const s = j.sim;
+  const H = Number($('dusmeYukseklik').value) || 100;
+  const secili = s.malzemeler.find((m) => m.ad === j.malzeme) || s.malzemeler[0];
+  const yuzde = (x) => `%${fmt(x * 100, 0)}`;
+  $('ozetDusme').innerHTML = `${kacis(j.malzeme)}: <span class="${secili.oran > 0.2 ? 'kirmizi-metin' : 'iyi-metin'}">${yuzde(secili.oran)} kırılır</span>`;
+  let h = `<div class="sonuc-kart"><h4>${kacis(parcaAdi(hedef))} · ${fmt(H, 0)} cm · ${s.sayi} rastgele düşüş</h4>`;
+  if (!j.noktalar.length) h += '<p>Bu parçada ince çıkıntı bulunamadı; düşmede kırılacak belirgin bir tırnak yok.</p>';
+  h += `<p>${kacis(j.malzeme)} ile ${s.sayi} düşüşün <span class="buyuk-sayi">${yuzde(secili.oran)}</span>'inde en az bir çıkıntı kırılır. Neredeyse hiç kırılmadığı (%0,5 altı) yükseklik: <b>${fmt(secili.guvenliCM, 0)} cm</b>. Toplam kütle ≈ ${fmt(s.kutleG, 0)} g.</p></div>`;
+  h += `<div class="sonuc-kart"><h4>Malzeme karşılaştırması (aynı ${s.sayi} düşüş)</h4><p>100 düşüşte kaçında kırılır, yüksekliğe göre:</p><table class="mini-tablo"><tr><th>Malzeme</th><th class="s">30 cm</th><th class="s">60 cm</th><th class="s">1 m</th><th class="s">1,5 m</th><th class="s">Güvenli</th></tr>` +
+    s.malzemeler.map((m) => `<tr${m.ad === j.malzeme ? ' class="secili"' : ''}><td>${kacis(m.ad)}</td>${(m.kademe || []).map((x) => `<td class="s ${x > 0.1 ? 'kirmizi-metin' : x < 0.01 ? 'iyi-metin' : ''}">${fmt(x * 100, x < 0.1 && x > 0 ? 1 : 0)}</td>`).join('')}<td class="s">${m.guvenliCM >= 500 ? '> 5 m' : `${fmt(m.guvenliCM, 0)} cm`}</td></tr>`).join('') +
+    '</table><p class="ipucu">Güvenli: 500 düşüşte neredeyse hiç kırılmadığı en büyük yükseklik. Yüksekten düşüşte tırnağa doğrudan çarpma her malzemede kırar; fark, alçak ve orta yüksekliklerde ve tekrarlı düşüşlerde ortaya çıkar.</p></div>';
+  if (j.noktalar.length) {
+    h += `<div class="sonuc-kart"><h4>Hangi çıkıntı ne sıklıkla kırılır (${kacis(j.malzeme)})</h4><table class="mini-tablo"><tr><th>Zayıf nokta</th><th>Kırılma</th></tr>` +
+      j.noktalar.map((z, i) => `<tr><td>${i + 1}. ${fmt(z.uzunlukMM, 0)} mm çıkıntı</td><td><span class="oran-cubuk"><i style="width:${Math.round(secili.noktaOran[i] * 100)}%"></i></span>${yuzde(secili.noktaOran[i])}</td></tr>`).join('') + '</table></div>';
+  }
+  h += `<div class="sonuc-kart"><ul>${s.notlar.map((x) => `<li>${kacis(x)}</li>`).join('')}</ul><p class="ipucu">${j.sureMs} ms · animasyon: ilk ${s.ornekler.length} düşüş (kırmızı = kırıldı).</p></div>`;
+  $('dusmeSimSonuc').innerHTML = h;
+  $('dusmeSimSonuc').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// dusmeAnimasyon: parçanın kopyası, parçanın yanında rastgele açılarla zemine düşer;
+// kırılan düşüşte çarpma noktası kırmızı parlar. Gerçek hız değil, görsel anlatım.
+let dusmeAnim = null;
+function dusmeAnimasyon(hedef, ornekler, Hcm) {
+  if (dusmeAnim) { dusmeAnim.bitir(); }
+  const kaynak = parcaGruplari[hedef];
+  const p = durum.model.parcalar[hedef];
+  const boy = Math.max(p.max[0] - p.min[0], p.max[1] - p.min[1], p.max[2] - p.min[2]);
+  const merkez = new THREE.Vector3((p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, (p.min[2] + p.max[2]) / 2);
+  kaynak.updateMatrixWorld(true);
+  const dunyaKutu = new THREE.Box3().setFromObject(kaynak);
+  const yer = new THREE.Vector3(dunyaKutu.max.x + boy * 0.9, (dunyaKutu.min.y + dunyaKutu.max.y) / 2, 0);
+  const kok = new THREE.Group();
+  const govde = new THREE.Group();
+  kaynak.traverse((x) => {
+    if (x.isMesh && x.geometry && !zayifNesneleri.includes(x) && !yukNesneleri.includes(x)) {
+      const m = new THREE.Mesh(x.geometry, new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.6, transparent: true, opacity: 0.95 }));
+      govde.add(m);
+    }
+  });
+  govde.position.copy(merkez).multiplyScalar(-1); // parça merkezi döner
+  const don = new THREE.Group();
+  don.add(govde);
+  kok.add(don);
+  const isik = new THREE.Mesh(new THREE.SphereGeometry(boy * 0.06, 16, 12), new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0, depthTest: false }));
+  isik.renderOrder = 7;
+  kok.add(isik);
+  sahne.add(kok);
+  const yukseklik = Math.min(boy * 1.6, 30 + Hcm);
+  let i = 0, bas = performance.now(), bitti = false;
+  const sure = 1100;
+  const q = new THREE.Quaternion();
+  const adim = () => {
+    if (bitti) return;
+    const o = ornekler[i];
+    q.set(o.q[0], o.q[1], o.q[2], o.q[3]);
+    don.quaternion.copy(q);
+    // Temas noktasının dünya yüksekliği sıfıra gelince durur
+    const temas = v3(o.temas).sub(merkez).applyQuaternion(q);
+    const t = Math.min(1, (performance.now() - bas) / sure);
+    const dus = Math.min(1, t / 0.7);
+    const z = -temas.z + yukseklik * (1 - dus * dus);
+    kok.position.set(yer.x, yer.y, z);
+    // Çarpma anı: kırıldıysa kırmızı parlama, değilse küçük sekme
+    if (t >= 0.7) {
+      const k = (t - 0.7) / 0.3;
+      isik.position.copy(temas);
+      isik.material.opacity = o.kirilan?.length ? 0.85 * (1 - k) : 0;
+      if (!o.kirilan?.length) kok.position.z += Math.sin(k * Math.PI) * boy * 0.08;
+    } else isik.material.opacity = 0;
+    kirlet(60);
+    if (t >= 1) {
+      i++;
+      bas = performance.now();
+      if (i >= ornekler.length) { dusmeAnim.bitir(); return; }
+    }
+    requestAnimationFrame(adim);
+  };
+  dusmeAnim = {
+    bitir() {
+      bitti = true;
+      sahne.remove(kok);
+      isik.geometry.dispose();
+      govde.children.forEach((m) => m.material.dispose());
+      kirlet();
+      dusmeAnim = null;
+    },
+  };
+  requestAnimationFrame(adim);
+}
+// Zayıf Noktalar ve Düşme Simülasyonu Bitir
 
 // === Profil Denetimi Başla ===
 async function profilGetir() {

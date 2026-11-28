@@ -24,6 +24,8 @@ Bayraklar: `-tarayici` (pencere yerine tarayıcı), `-yalniz-sunucu`, `-port 808
 | Geometri | Parça ayrıştırma (boşluk/çakışan gövde), duvar kalınlığı ısı haritası, keskin iç köşe, sarkma görünümü |
 | Kırılma | Kırıldığı yeri işaretle → yön önerisi bunu baskın kriter alır; konsol kiriş gerilmesi, katman anizotropisi, SF |
 | Yön | 200+ aday; kırılma/yük ekseni, iç köşe, ince duvar, destek, tabla teması; seçili parçaya uygulanır |
+| Zayıf noktalar | Tırnak, klips, kanatçık gibi ince çıkıntıları otomatik bulur; baskı yönüne göre ucuna ne kadar yanal yük gelince kopacağını tahmin eder, tek tıkla kırılma noktası olarak işaretlenir |
+| Düşme simülasyonu | Parçayı rastgele 500 açıyla düşürür (köşeden çarpmada dönme dahil); her malzeme için 30 cm – 1,5 m kırılma oranı ve güvenli yükseklik, düşüş animasyonu |
 | Düşme testi | Kütle (ayarlardan) + ek kütle, yükseklik, temas rijitliği → 6 yönde kuvvet, gerilme, SF, en fazla düşme yüksekliği |
 | Profil denetimi | Fan, yan fan, sıcaklık, hız, dikiş, akış, duvar/dolgu, malzeme |
 | Düzenleme | Kalınlaştırma (dış ölçüyü koruyarak), iç köşe takviye kaburgası, geri al, yönlendirilmiş STL |

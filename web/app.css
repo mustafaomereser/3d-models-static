@@ -313,6 +313,11 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 .yuk-ust input { flex: 1; min-width: 0; border: 0; background: transparent; font-weight: 600; outline: none; }
 .yuk-alt { display: grid; grid-template-columns: 1fr 96px; gap: 6px; margin-top: 6px; }
 .yuk-not { margin-top: 5px; font-size: 11px; color: var(--sonuk); }
+.zayif-oge .risk-cubuk { height: 4px; border-radius: 2px; background: var(--cizgi-2); margin-top: 6px; overflow: hidden; }
+.zayif-oge .risk-cubuk i { display: block; height: 100%; background: var(--kotu); }
+.zayif-oge .dugme-satir { margin-top: 6px; }
+.oran-cubuk { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--cizgi-2); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.oran-cubuk i { display: block; height: 100%; background: var(--kotu); }
 
 .sonuc-kart { margin-top: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--yuzey); }
 .sonuc-kart h4 { margin: 0 0 4px; font-size: 12.5px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -395,3 +400,4 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 
 /* Kutu seçimi */
 .kutu-secim { position: absolute; pointer-events: none; z-index: 3; border: 1px solid var(--vurgu); background: rgba(59, 158, 255, .12); border-radius: 2px; }
+.mini-tablo tr.secili td { color: var(--metin); font-weight: 600; }

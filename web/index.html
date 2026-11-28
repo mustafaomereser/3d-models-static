@@ -271,6 +271,17 @@
       </details>
 
       <details class="bolum" open>
+        <summary><span>Zayıf noktalar (otomatik)</span><span class="bolum-ozet" id="ozetZayif"></span></summary>
+        <div class="bolum-govde">
+          <p class="aciklama">Tırnak, klips, kanatçık gibi gövdeden dışarı uzanan ince çıkıntıları bulur ve baskı yönüne göre ne kadar kuvvette kopacaklarını tahmin eder. Seçili parça varsa yalnız ona bakar.</p>
+          <div class="dugme-satir">
+            <button class="dugme birincil simgeli" id="zayifBul" disabled><svg class="ik"><use href="#i-catlak"/></svg>Zayıf noktaları bul</button>
+          </div>
+          <div id="zayifListe" class="yuk-liste"></div>
+        </div>
+      </details>
+
+      <details class="bolum" open>
         <summary><span>Kırılma ve yükler</span><span class="bolum-ozet" id="ozetYuk"></span></summary>
         <div class="bolum-govde">
           <p class="aciklama"><b>Kırılma yeri:</b> düğmeye bas, modelde parçanın gerçekte koptuğu yere <b>bir kez</b> tıkla. İkinci tık isteğe bağlı: kopan parçanın ucunu gösterir (bilmiyorsan "Atla"). Kısa yol: modelde o noktaya sağ tık → "Burası kırıldı".</p>
@@ -312,8 +323,10 @@
             <small>Ör. 10 × 18650 hücre ≈ 480 g ek kütle</small>
           </div>
           <div class="bolum-alt">
-            <button class="dugme birincil simgeli" id="dusmeHesapla" disabled><svg class="ik"><use href="#i-dusme"/></svg>Düşmeyi simüle et</button>
+            <button class="dugme birincil simgeli" id="dusmeSim" disabled title="Seçili parçayı rastgele açılarla 500 kez düşürür, malzemeleri karşılaştırır"><svg class="ik"><use href="#i-dusme"/></svg>500 kez düşür (malzeme karşılaştır)</button>
+            <button class="dugme simgeli" id="dusmeHesapla" disabled title="İşaretli kırılma noktası için 6 eksende tek düşüş hesabı"><svg class="ik"><use href="#i-dusme"/></svg>İşaretli noktaya 6 yön</button>
           </div>
+          <div id="dusmeSimSonuc"></div>
           <div id="dusmeSonuc"></div>
         </div>
       </details>
