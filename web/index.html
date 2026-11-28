@@ -478,10 +478,21 @@
     <div class="pencere-alt">
       <button class="dugme hayalet" id="otoKapat">Kapat</button>
       <button class="dugme birincil" id="otoUygula">Uygula</button>
+      <button class="dugme birincil simgeli" id="otoAktar" hidden title="Yön ve dayanım ayarlarıyla 3MF proje (Ctrl+Shift+E)"><svg class="ik"><use href="#i-indir"/></svg>Dilimleyiciye aktar (3MF)</button>
     </div>
   </div>
 </div>
 <!-- Otomatik İyileştirme Penceresi Bitir -->
+
+<!-- Dilimleyici Projesi Penceresi Başla -->
+<div class="pencere-arka" id="projePencere" hidden>
+  <div class="pencere" role="dialog" aria-labelledby="projeBaslik">
+    <div class="pencere-ust"><h2 id="projeBaslik">Dilimleyici projesi hazır</h2></div>
+    <div class="pencere-govde" id="projeIcerik"></div>
+    <div class="pencere-alt"><button class="dugme birincil" id="projeKapat">Tamam</button></div>
+  </div>
+</div>
+<!-- Dilimleyici Projesi Penceresi Bitir -->
 
 <!-- Kısayollar Penceresi Başla -->
 <div class="pencere-arka" id="kisayolPencere" hidden>
@@ -493,6 +504,7 @@
         <tr><td>Geri al / yinele</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>
         <tr><td>Model aç</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
         <tr><td>Dışa aktar</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
+        <tr><td>Dilimleyiciye aktar (3MF, ayarlı)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> (seçim varsa yalnız seçilenler)</td></tr>
         <tr><td>Bu liste</td><td><kbd>?</kbd> · <kbd>F1</kbd></td></tr>
         <tr><th colspan="2">Parça</th></tr>
         <tr><td>Seç / seçimi kaldır</td><td>Tıkla · boşluğa tıkla · <kbd>Esc</kbd></td></tr>

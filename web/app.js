@@ -1249,7 +1249,8 @@ function grupMenuAc(x, y, d) {
     o.push({ ad: 'Bu plakayı otomatik diz', alt: 'Parçaları ortadan dizer; taşanlar yeni plakaya', simge: 'izgara', devre: kilitli(k), eylem: () => plakalaraSigdir(k) });
     o.push({ ad: kilitli(k) ? 'Plaka kilidini aç' : 'Plakayı kilitle', alt: kilitli(k) ? '' : 'Sığdırma, sürükleme ve döndürme dokunmaz', simge: kilitli(k) ? 'kilit-acik' : 'kilit', eylem: () => plakaKilitle(k) });
     o.push({ ad: 'Plakaya odaklan', simge: 'hedef', eylem: () => plakaOdaklan(k) });
-    if (d.parcalar.length) o.push({ ad: `Plaka ${k} → STL indir`, alt: 'Tabladaki yerleşimiyle, dilimleyiciye hazır', simge: 'indir', eylem: () => plakaStlIndir(k) });
+    if (d.parcalar.length) o.push({ ad: `Plaka ${k} → dilimleyici (3MF)`, alt: 'Yerleşim + dayanım ayarları, dilimlemeye hazır', simge: 'indir', eylem: () => projeIndir(gorunenPlaka(k)) });
+    if (d.parcalar.length) o.push({ ad: `Plaka ${k} → STL indir`, alt: 'Tabladaki yerleşimiyle, yalnız geometri', simge: 'kup', eylem: () => plakaStlIndir(k) });
     if (durum.plakaSayisi > 1) o.push({ ad: 'Plakayı sil', alt: d.parcalar.length ? 'Parçaları başka plakaya alınır' : '', simge: 'carpi', tehlike: true, devre: kilitli(k), eylem: () => plakaSil(k) });
   } else {
     o.push('-', { ad: 'Tüm plakalara sığdır', alt: `${fmt(durum.tabla.w, 0)} × ${fmt(durum.tabla.d, 0)} mm tablaya göre`, simge: 'izgara', kisayol: 'A', eylem: () => plakalaraSigdir() });
@@ -1921,7 +1922,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   menuKapat();
   if (durum.secMod) { durum.bekleyenYuk = null; secimBitir(); yukleriCiz(); }
-  for (const p of ['otomatikPencere', 'malzemePencere', 'kisayolPencere']) $(p).hidden = true;
+  for (const p of ['otomatikPencere', 'malzemePencere', 'kisayolPencere', 'projePencere']) $(p).hidden = true;
 });
 
 // GPU ile seçim: imlecin altındaki tek piksel, her üçgenin numarasını renk olarak
@@ -2273,6 +2274,9 @@ async function baglamMenuAc(x, y, b) {
     if (cok && grupUyeleri(pi).length > 1) o.push({ ad: 'Grubu çöz', simge: 'kup', kisayol: 'Ctrl+Shift+G', eylem: () => grubuCoz(liste) });
     if (cok) o.push({ ad: liste.length > 1 ? 'Yalnız seçilenleri tut' : 'Yalnız bunu tut, gerisini sil', simge: 'yalniz', eylem: () => nesneIslem('tut', liste) });
     if (cok) o.push({ ad: `Sil${ek}`, alt: 'Dosyaya dokunmaz · Ctrl+Z ile geri alınır', simge: 'carpi', kisayol: 'Del', tehlike: true, eylem: () => nesneIslem('sil', liste) });
+    o.push('-', { grup: 'Dışa aktar' });
+    o.push({ ad: `${liste.length > 1 ? 'Seçilenleri' : 'Bunu'} dilimleyiciye aktar (3MF)`, alt: 'Yön, konum ve dayanım ayarları içinde', simge: 'indir', kisayol: 'Ctrl+Shift+E', eylem: () => projeIndir(liste) });
+    o.push({ ad: `${liste.length > 1 ? 'Seçilenleri' : 'Bunu'} STL olarak indir`, alt: 'Tabladaki yön ve konumuyla, yalnız geometri', simge: 'kup', eylem: () => stlIndir(true, null, liste) });
   }
   o.push({ ad: 'Obje ekle…', alt: 'STL / 3MF / G-code sahneye eklenir', simge: 'ac', kisayol: 'Ctrl+I', eylem: () => $('ekleGirdi').click() });
 
@@ -2777,6 +2781,7 @@ function guclendirAc() {
   $('otoSecenek').hidden = false;
   $('otoSonuc').hidden = true;
   $('otoSonuc').innerHTML = '';
+  $('otoAktar').hidden = true;
   $('otoUygula').hidden = false;
   $('otoUygula').disabled = false;
   $('otomatikPencere').hidden = false;
@@ -2784,6 +2789,11 @@ function guclendirAc() {
 $('otomatikAc').addEventListener('click', guclendirAc);
 $('guclendirDugme').addEventListener('click', guclendirAc);
 $('otoKapat').addEventListener('click', () => { $('otomatikPencere').hidden = true; });
+// Güçlendirmeden sonra tek tıkla: yön + ayarlar dilimleyici projesine
+$('otoAktar').addEventListener('click', () => {
+  $('otomatikPencere').hidden = true;
+  projeIndir(durum.secim.size ? [...durum.secim] : durum.yerlesim.map((y, i) => i));
+});
 
 $('otoUygula').addEventListener('click', async () => {
   if (!durum.model) return;
@@ -2832,6 +2842,7 @@ $('otoUygula').addEventListener('click', async () => {
     yonListeYaz();
     sonuc.innerHTML = otoSonucYaz(j);
     $('otoUygula').hidden = true;
+    $('otoAktar').hidden = false;
   } catch (err) {
     sonuc.innerHTML = `<p class="kirmizi-metin">Hata: ${kacis(err.message)}</p>`;
     $('otoUygula').disabled = false;
@@ -2873,6 +2884,20 @@ $('disaAktar').addEventListener('click', () => {
 function disaPlakalarYaz() {
   const kap = $('disaPlakalar');
   kap.innerHTML = '';
+  const tumu = durum.yerlesim.map((y, i) => i).filter((i) => durum.parcaGorunur[i]);
+  const dolu = new Set(tumu.map((i) => durum.yerlesim[i].plaka)).size;
+  const dugme = (html, eylem) => {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = html;
+    b.onclick = () => { menuKapat(); eylem(); };
+    kap.appendChild(b);
+  };
+  dugme(`${simge('indir')}<span>Dilimleyici projesi (3MF) — önerilen<small>${dolu} plaka, ${tumu.length} parça · yön, konum ve dayanım ayarları içinde</small></span>`, () => projeIndir(tumu));
+  if (durum.secim.size) dugme(`${simge('kup')}<span>Yalnız seçilenler → 3MF<small>${durum.secim.size} parça · Ctrl+Shift+E</small></span>`, () => projeIndir([...durum.secim]));
+  const ay = document.createElement('div');
+  ay.className = 'menu-ayrac';
+  kap.appendChild(ay);
   for (let k = 1; k <= durum.plakaSayisi; k++) {
     const liste = durum.yerlesim.map((y, i) => i).filter((i) => durum.yerlesim[i].plaka === k && durum.parcaGorunur[i]);
     if (!liste.length) continue;
@@ -2891,7 +2916,81 @@ $('stlIndirHam').addEventListener('click', () => { menuKapat(); stlIndir(false);
 // plakaStlIndir: plakanın görünen parçalarını tabla koordinatıyla (sol ön köşe 0,0) indirir
 function plakaStlIndir(k) { return stlIndir(true, k); }
 
-async function stlIndir(yonlu, plaka = 1) {
+// gorunenPlaka: plakadaki görünen parçalar
+function gorunenPlaka(k) {
+  return durum.yerlesim.map((y, i) => i).filter((i) => durum.yerlesim[i].plaka === k && durum.parcaGorunur[i]);
+}
+
+// tablaMatrisi: parçanın kendi plakasına göre tabla koordinatı (sol ön köşe 0,0)
+function tablaMatrisi(i) {
+  const [cx, cy] = plakaMerkez(durum.yerlesim[i].plaka);
+  return new THREE.Matrix4().makeTranslation(durum.tabla.w / 2 - cx, durum.tabla.d / 2 - cy, 0).multiply(parcaGruplari[i].matrixWorld);
+}
+
+function dosyaKaydet(href, ad) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = ad || '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// projeIndir: parçaları plakalarıyla dilimleyici projesi (3MF) olarak indirir; sunucu
+// dilimleyici ayarlarını (fan, sıcaklık, duvar, dolgu, hız, dikiş) dayanım için düzeltir.
+async function projeIndir(liste) {
+  if (!durum.model) return;
+  await nesneZinciri;
+  liste = liste.filter((i) => durum.parcaGorunur[i] && !durum.bekleyenGizli.has(i));
+  if (!liste.length) { hataGoster('Dışa aktarılacak görünür parça yok.'); return; }
+  const bitir = isBaslat('3MF hazırlanıyor…');
+  try {
+    modelGrup.updateMatrixWorld(true);
+    const plakalar = new Map();
+    for (const i of liste) {
+      const k = durum.yerlesim[i].plaka;
+      if (!plakalar.has(k)) plakalar.set(k, []);
+      plakalar.get(k).push({ indeks: i, m: Array.from(tablaMatrisi(i).elements) });
+    }
+    const sirali = [...plakalar.keys()].sort((a, b) => a - b);
+    const hepsi = liste.length === durum.parcaGorunur.filter(Boolean).length;
+    const ek = !hepsi && liste.length <= 3 ? `secim${liste.length}` : sirali.length === 1 ? `plaka${sirali[0]}` : 'plakalar';
+    const r = await fetch(`/api/model/${durum.model.id}/3mf`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ortakIstek(), plakalar: sirali.map((k) => plakalar.get(k)), tablaW: durum.tabla.w, tablaD: durum.tabla.d, ek }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).hata || r.statusText);
+    const cd = r.headers.get('Content-Disposition') || '';
+    const ad = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || 'model.3mf');
+    let degisim = [];
+    try { degisim = JSON.parse(decodeURIComponent((r.headers.get('X-Ayar-Degisim') || '').replace(/\+/g, ' ')) || '[]') || []; } catch { /* başlık yok */ }
+    const url = URL.createObjectURL(await r.blob());
+    dosyaKaydet(url, ad);
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    projeSonucGoster(ad, liste.length, sirali.length, degisim, r.headers.get('X-Ayar-Kaynak'));
+  } catch (err) {
+    hataGoster(`3MF: ${err.message}`);
+  } finally {
+    bitir();
+  }
+}
+
+// projeSonucGoster: hangi ayarların değiştiğini pencerede gösterir
+function projeSonucGoster(ad, n, plaka, degisim, kaynak) {
+  const satir = degisim.map((d) => `<tr><td>${kacis(d.ad)}</td><td class="s soluk">${kacis(d.eski)}</td><td class="s iyi-metin">${kacis(d.yeni)}</td></tr>`).join('');
+  const not = kaynak === 'yok'
+    ? '<p class="dipnot kirmizi-metin">Bu model STL / G-code ile açıldı ve daha önce dilimleyici projesi (3MF) hiç açılmadı: duvar, dolgu, hız ve dikiş nesneye yazıldı; <b>sıcaklık ve fanı</b> dilimleyicide elle girin. Bir kez 3MF proje açarsanız sonraki aktarımlarda bunlar da otomatik olur.</p>'
+    : kaynak === 'sablon' ? '<p class="dipnot">Yazıcı ve filament profili son açtığınız dilimleyici projesinden alındı.</p>' : '';
+  $('projeIcerik').innerHTML = `
+    <p><b>${kacis(ad)}</b> indirildi: ${n} parça, ${plaka} plaka.</p>
+    <p>Dilimleyicide (Creality Print / Orca / Bambu) açın. "Proje ayarları yüklensin mi" sorulursa <b>Evet</b> deyin, sonra yalnız <b>Dilimle</b>.</p>
+    ${degisim.length ? `<table class="karsilastir"><tr><th>Dayanım için değişen ayar</th><th class="s">Eski</th><th class="s">Yeni</th></tr>${satir}</table>` : '<p>Ayarlar zaten dayanım için uygundu; değişiklik gerekmedi.</p>'}
+    ${not}`;
+  $('projePencere').hidden = false;
+}
+$('projeKapat').addEventListener('click', () => { $('projePencere').hidden = true; });
+
+async function stlIndir(yonlu, plaka = 1, liste = null) {
   if (!durum.model) return;
   const indir = (href, ad) => {
     const a = document.createElement('a');
@@ -2905,11 +3004,9 @@ async function stlIndir(yonlu, plaka = 1) {
   const bitir = isBaslat('STL hazırlanıyor…');
   try {
     modelGrup.updateMatrixWorld(true);
-    const [cx, cy] = plakaMerkez(plaka);
-    const tabla = new THREE.Matrix4().makeTranslation(durum.tabla.w / 2 - cx, durum.tabla.d / 2 - cy, 0);
-    const parcalar = parcaGruplari.map((g, i) => ({ indeks: i, m: Array.from(tabla.clone().multiply(g.matrixWorld).elements) }))
-      .filter((x) => durum.parcaGorunur[x.indeks] && durum.yerlesim[x.indeks].plaka === plaka);
-    const r = await fetch(`/api/model/${durum.model.id}/stl?ek=plaka${plaka}`, {
+    const secilen = (liste || gorunenPlaka(plaka)).filter((i) => durum.parcaGorunur[i]);
+    const parcalar = secilen.map((i) => ({ indeks: i, m: Array.from(tablaMatrisi(i).elements) }));
+    const r = await fetch(`/api/model/${durum.model.id}/stl?ek=${liste ? `secim${liste.length}` : `plaka${plaka}`}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parcalar }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).hata || r.statusText);
@@ -2918,7 +3015,7 @@ async function stlIndir(yonlu, plaka = 1) {
     const url = URL.createObjectURL(await r.blob());
     indir(url, ad);
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    bilgiGoster(`Plaka ${plaka}: ${parcalar.length} parça indirildi (${ad}).`);
+    bilgiGoster(`${liste ? 'Seçim' : `Plaka ${plaka}`}: ${parcalar.length} parça indirildi (${ad}).`);
   } catch (err) {
     hataGoster(`STL: ${err.message}`);
   } finally {
@@ -3238,6 +3335,7 @@ window.addEventListener('keydown', (e) => {
   // Geri al / yinele: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z (Türkçe klavyede de e.code ile)
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || e.code === 'KeyZ')) { e.preventDefault(); e.shiftKey ? ileriAl() : geriAl(); return; }
   if ((e.ctrlKey || e.metaKey) && (k === 'y' || e.code === 'KeyY')) { e.preventDefault(); ileriAl(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyE') { e.preventDefault(); if (durum.model) projeIndir(durum.secim.size ? [...durum.secim] : durum.yerlesim.map((y, i) => i)); return; }
   if ((e.ctrlKey || e.metaKey) && (k === 'e' || e.code === 'KeyE')) { e.preventDefault(); if (!$('disaAktar').disabled) $('disaAktar').click(); return; }
   if (e.key === '?' || e.key === 'F1') { e.preventDefault(); $('kisayolPencere').hidden = false; return; }
   if ((e.ctrlKey || e.metaKey) && (k === 'a' || e.code === 'KeyA') && durum.model) { e.preventDefault(); tumunuSec(); return; }

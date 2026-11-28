@@ -140,7 +140,7 @@ func (s *sunucu) nesneYanit(w http.ResponseWriter, md *model, u []stl.Ucgen, hed
 		return
 	}
 	yeni := s.ekle(md.ad, md.bicim, ym)
-	yeni.ayarlar, yeni.kaynak = md.ayarlar, md.kaynak
+	yeni.ayarlar, yeni.kaynak, yeni.proje = md.ayarlar, md.kaynak, md.proje
 	eslem, kaynak := parcaEslemesi(md.m, ym, kopyaKayma)
 	// Gövdeler değişmeden taşındıysa kalınlık yeniden ölçülmez (2,3 M üçgende ~2 sn kazanç)
 	md.mu.Lock()

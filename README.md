@@ -1,5 +1,9 @@
 # FDM Dayanım Analizörü
 
+> **TR:** Bu bir hobi projesidir. İsteyen istediği gibi geliştirebilir, değiştirebilir ve arayüze istediği dili kendisi ekleyebilir.
+>
+> **EN:** This is a hobby project. Anyone is free to develop and modify it as they like, and to add any language they want to the interface themselves.
+
 3D yazıcıda basılacak (ya da basılmış) parçaların nereden ve neden kırıldığını gösteren, kırılmayı önleyecek yönü, ayarları ve düzenlemeleri öneren Windows uygulaması. Tek exe; kendi penceresinde açılır.
 
 ```
@@ -23,7 +27,8 @@ Bayraklar: `-tarayici` (pencere yerine tarayıcı), `-yalniz-sunucu`, `-port 808
 | Düşme testi | Kütle (ayarlardan) + ek kütle, yükseklik, temas rijitliği → 6 yönde kuvvet, gerilme, SF, en fazla düşme yüksekliği |
 | Profil denetimi | Fan, yan fan, sıcaklık, hız, dikiş, akış, duvar/dolgu, malzeme |
 | Düzenleme | Kalınlaştırma (dış ölçüyü koruyarak), iç köşe takviye kaburgası, geri al, yönlendirilmiş STL |
-| Çıktı | Yazdırılabilir HTML/PDF rapor |
+| Dilimleyiciye aktar | Tüm plakalar, tek plaka ya da seçili nesneler (sağ tık / Ctrl+Shift+E) → 3MF proje: yön, konum ve dayanım için düzeltilmiş ayarlar (sıcaklık, fan, yan fan, duvar, dolgu, hız, dikiş, destek) içinde. Creality Print / Orca / Bambu Studio'da açıp yalnız dilimlenir. Proje ayarı kaynak 3MF'ten, yoksa son açılan 3MF'ten alınır |
+| Çıktı | STL (plaka / seçim), yazdırılabilir HTML/PDF rapor |
 
 > Sonuçlar **yaklaşık tahmindir**, tam FEA değildir.
 

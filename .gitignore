@@ -5,3 +5,6 @@
 
 # cmd/ornekuret ile yeniden üretilen örnek modeller
 ornekler/
+
+# Kullanıcının dilimleyici profili (son açılan 3MF projesinden)
+dilimleyici_sablonu.json

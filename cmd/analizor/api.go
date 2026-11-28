@@ -44,6 +44,7 @@ type model struct {
 	kalinlik *analiz.KalinlikSonuc
 	ayarlar  map[string]string // dilimleyici ayarları (3MF proje / G-code), yoksa nil
 	kaynak   string            // "model" | "gcode"
+	proje    map[string]any    // 3MF project_settings.config (türleri korunmuş), yoksa nil
 	agac     *agac             // dosyadaki nesne hiyerarşisi (3MF), yoksa nil
 
 	// Bölge önbelleği: sağ tık menüsü tıklanan noktanın bölgesini anında bulsun
@@ -98,6 +99,7 @@ func (s *sunucu) yonlendirici() http.Handler {
 	mux.HandleFunc("GET /api/model/{id}/stl", s.stlIndir)
 	mux.HandleFunc("POST /api/model/{id}/stl", s.stlYerlesimli)
 	mux.HandleFunc("GET /api/model/{id}/profil", s.profil)
+	mux.HandleFunc("POST /api/model/{id}/3mf", s.projeIndir)
 	mux.HandleFunc("POST /api/model/{id}/dusme", s.dusme)
 	mux.HandleFunc("GET /api/malzemeler", s.malzemeAl)
 	mux.HandleFunc("PUT /api/malzemeler", s.malzemeKaydet)
@@ -157,6 +159,7 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		bicim    stl.Bicim
 		ayarlar  map[string]string
 		yapi     *stl.Yapi
+		proje    map[string]any
 		kaynak   = "model"
 	)
 	if gcodeMu(ad, veri) {
@@ -176,6 +179,9 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		}
 		if bicim == stl.TMF {
 			ayarlar = stl.TMFAyarlar(veri)
+			if proje = stl.TMFProjeAyar(veri); proje != nil {
+				s.sablonKaydet(proje)
+			}
 		}
 	}
 	veri = nil
@@ -188,7 +194,7 @@ func (s *sunucu) yukle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md := s.ekle(ad, bicim, m)
-	md.ayarlar, md.kaynak, md.agac = ayarlar, kaynak, ag
+	md.ayarlar, md.kaynak, md.agac, md.proje = ayarlar, kaynak, ag, proje
 
 	log.Printf("yüklendi: %q (%s) %d üçgen, %d tepe, kapalı=%v, çözme %v, toplam %v",
 		md.ad, bicim, m.Topo.UcgenSayisi, m.Topo.TepeSayisi, m.Topo.Kapali, cozSure, time.Since(bas))

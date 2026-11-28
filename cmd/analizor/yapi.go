@@ -150,7 +150,7 @@ func agacKur(ham []stl.Ucgen, m *mesh.Mesh, y *stl.Yapi) *agac {
 // değişmediyse) nesne ağacını aktarır.
 func (md *model) devral(kaynak *model) {
 	if md.ayarlar == nil {
-		md.ayarlar, md.kaynak = kaynak.ayarlar, kaynak.kaynak
+		md.ayarlar, md.kaynak, md.proje = kaynak.ayarlar, kaynak.kaynak, kaynak.proje
 	}
 	if kaynak.agac != nil && len(kaynak.m.Parcalar) == len(md.m.Parcalar) {
 		md.agac = kaynak.agac
