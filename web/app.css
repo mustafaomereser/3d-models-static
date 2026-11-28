@@ -392,3 +392,6 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 .plaka-dugme.pasif { opacity: .45; }
 .plaka-dugme.ekle { margin-top: 10px; border-style: dashed; color: var(--vurgu); border-color: rgba(59, 158, 255, .5); }
 /* Plaka Düğmeleri Bitir */
+
+/* Kutu seçimi */
+.kutu-secim { position: absolute; pointer-events: none; z-index: 3; border: 1px solid var(--vurgu); background: rgba(59, 158, 255, .12); border-radius: 2px; }

@@ -56,6 +56,8 @@ kamera.position.set(180, -220, 160);
 
 const kontrol = new OrbitControls(kamera, tuval);
 kontrol.enableDamping = true;
+// Fare: sol = seçim (tık / kutu), orta = kaydır, sağ sürükle = döndür (sağ tık = menü), tekerlek = yakınlaştır
+kontrol.mouseButtons = { LEFT: -1, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
 kontrol.dampingFactor = 0.12;
 
 sahne.add(new THREE.HemisphereLight(0xdfe8ff, 0x20242a, 1.6));
@@ -2154,6 +2156,51 @@ function tasimaBitir() {
 tuval.addEventListener('pointerup', tasimaBitir);
 tuval.addEventListener('pointercancel', tasimaBitir);
 // Parça Taşıma Bitir
+
+// === Kutu Seçimi Başla ===
+// Sol tuşla boşlukta sürükleme dikdörtgen çizer; merkezi içinde kalan görünür parçalar seçilir
+// (Ctrl/Shift: seçime eklenir). Seçili parçanın üstünden sürükleme taşımadır (yukarıda).
+let kutuSecim = null;
+const kutuEl = document.createElement('div');
+kutuEl.className = 'kutu-secim';
+kutuEl.hidden = true;
+tuval.parentElement.appendChild(kutuEl);
+tuval.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || tasima || durum.secMod || !durum.model) return;
+  const r = tuval.getBoundingClientRect();
+  kutuSecim = { x: e.clientX - r.left, y: e.clientY - r.top, ek: e.ctrlKey || e.metaKey || e.shiftKey, oynadi: false };
+});
+tuval.addEventListener('pointermove', (e) => {
+  if (!kutuSecim || !(e.buttons & 1)) return;
+  const r = tuval.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (!kutuSecim.oynadi && Math.hypot(x - kutuSecim.x, y - kutuSecim.y) < 5) return;
+  kutuSecim.oynadi = true;
+  Object.assign(kutuSecim, { x2: x, y2: y });
+  Object.assign(kutuEl.style, {
+    left: `${Math.min(x, kutuSecim.x)}px`, top: `${Math.min(y, kutuSecim.y)}px`,
+    width: `${Math.abs(x - kutuSecim.x)}px`, height: `${Math.abs(y - kutuSecim.y)}px`,
+  });
+  kutuEl.hidden = false;
+});
+window.addEventListener('pointerup', () => {
+  const k = kutuSecim;
+  kutuSecim = null;
+  kutuEl.hidden = true;
+  if (!k?.oynadi) return;
+  const r = tuval.getBoundingClientRect();
+  const [x0, x1] = [Math.min(k.x, k.x2), Math.max(k.x, k.x2)], [y0, y1] = [Math.min(k.y, k.y2), Math.max(k.y, k.y2)];
+  const p = new THREE.Vector3(), bulunan = [];
+  durum.yerlesim.forEach((y, i) => {
+    if (durum.parcaGorunur[i] === false || !y.kutu) return;
+    p.set(y.x, y.y, y.kutu.h / 2).project(kamera);
+    const sx = (p.x + 1) / 2 * r.width, sy = (1 - p.y) / 2 * r.height;
+    if (p.z < 1 && sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) bulunan.push(...grupUyeleri(i));
+  });
+  secimAyarla(k.ek ? [...durum.secim, ...bulunan] : bulunan);
+  if (bulunan.length) bilgiGoster(`Kutu seçimi: ${new Set(bulunan).size} parça.`);
+});
+// Kutu Seçimi Bitir
 
 // === Bağlam Menüsü Başla ===
 const isaretBolge = (r, renk) => bolgeyeOdaklan(r, renk, false);
