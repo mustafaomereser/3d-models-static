@@ -19,6 +19,18 @@ import (
 // çıkıntı konsol kiriş kabul edilip birim yanal kuvvette gerilmesi ve katman yönüne göre
 // dayanımı hesaplanır. Risk = kuvvet başına gerilme / etkin dayanım (yaklaşık, FEA değil).
 
+// ZayifAdayMaks, parça başına incelenen en fazla köşe adayı.
+var ZayifAdayMaks = 400
+
+// ZayifIz, hata ayıklama için reddedilen adayları bildirir (nil: kapalı).
+var ZayifIz func(kod string, p mesh.Vec3, t0, t1, L float64)
+
+func zayifIz(kod string, p mesh.Vec3, t0, t1, L float64) {
+	if ZayifIz != nil {
+		ZayifIz(kod, p, t0, t1, L)
+	}
+}
+
 // ZayifNokta, kırılma adayı bir çıkıntı.
 type ZayifNokta struct {
 	Ad          string    `json:"ad"`
@@ -55,12 +67,14 @@ func ZayifNoktalar(m *mesh.Mesh, b *mesh.BVH, parcalar []int, baski func(int) me
 		parca int
 	}
 	var adaylar []aday
+	// Aday sınırı parça başına: gürültülü bir parça (ör. G-code'dan kurulan) diğerlerinin payını yemesin
+	parcaSay := map[int]int{}
 	for _, kb := range bolgeler {
 		if kb.UzunlukMM < 1.5 || len(kb.Kenarlar) == 0 {
 			continue
 		}
 		p := m.ParcaBul(m.Kenarlar[kb.Kenarlar[0]].U[0])
-		if len(istenen) > 0 && !istenen[p] {
+		if (len(istenen) > 0 && !istenen[p]) || parcaSay[p] >= ZayifAdayMaks {
 			continue
 		}
 		// Uzun köşe zincirleri (ör. birden çok tırnağın kökü birbirine bağlı) birkaç noktadan örneklenir
@@ -69,9 +83,7 @@ func ZayifNoktalar(m *mesh.Mesh, b *mesh.BVH, parcalar []int, baski func(int) me
 		for o := 0; o < orn; o++ {
 			adaylar = append(adaylar, aday{kb, kb.Kenarlar[(2*o+1)*n/(2*orn)], p})
 		}
-		if len(adaylar) >= 400 {
-			break
-		}
+		parcaSay[p] += orn
 	}
 
 	sonuc := make([]*ZayifNokta, len(adaylar))
@@ -101,16 +113,27 @@ func ZayifNoktalar(m *mesh.Mesh, b *mesh.BVH, parcalar []int, baski func(int) me
 	sort.Slice(out, func(i, j int) bool { return out[i].Risk > out[j].Risk })
 	// Aynı çıkıntının birden fazla köşesi: kökleri yakın olanlardan en riskli kalır
 	var tekil []ZayifNokta
+	// Birden çok parça taranıyorsa her parçadan en fazla 3: küçük bir parçanın pimleri listeyi doldurmasın
+	parcaBasina := maks
+	if len(istenen) != 1 {
+		parcaBasina = 3
+	}
+	sayac := map[int]int{}
 	for _, z := range out {
+		if sayac[z.Parca] >= parcaBasina {
+			continue
+		}
 		yakin := false
 		for _, t := range tekil {
-			if t.Parca == z.Parca && t.Kok.Sub(z.Kok).Len() < math.Max(6, 0.5*t.UzunlukMM) {
+			// Aynı çıkıntı: kökler yakın ve eksenler aynı yönde (yan yana dişler ayrı kalır)
+			if t.Parca == z.Parca && t.Kok.Sub(z.Kok).Len() < 6 && t.Eksen.Dot(z.Eksen) > 0.8 {
 				yakin = true
 				break
 			}
 		}
 		if !yakin {
 			tekil = append(tekil, z)
+			sayac[z.Parca]++
 		}
 		if len(tekil) >= maks {
 			break
@@ -134,6 +157,8 @@ func isinMesafe(b *mesh.BVH, p, d mesh.Vec3, maks float64) float64 {
 // cikintiOlc, tek köşe bölgesinin bir çıkıntı kökü olup olmadığını ölçer.
 func cikintiOlc(m *mesh.Mesh, b *mesh.BVH, kb KoseBolge, en int32, parca int, baski mesh.Vec3, mz Malzeme) *ZayifNokta {
 	k := m.Kenarlar[en]
+	var t0, t1, L_ float64
+	_ = L_
 	p := m.Tepeler[k.A].Add(m.Tepeler[k.B]).Scale(0.5)
 	n0, n1 := m.Normaller[k.U[0]], m.Normaller[k.U[1]]
 
@@ -142,35 +167,53 @@ func cikintiOlc(m *mesh.Mesh, b *mesh.BVH, kb KoseBolge, en int32, parca int, ba
 		q := p.Add(nDiger.Scale(1.0)).Sub(nYuz.Scale(0.02))
 		return isinMesafe(b, q, nYuz.Scale(-1), 40)
 	}
-	t0, t1 := kalin(n0, n1), kalin(n1, n0)
-	nIn, nTab, t := n0, n1, t0 // nIn: ince duvarın yan yüz normali, nTab: taban yüzünün normali (= eksen)
+	t0, t1 = kalin(n0, n1), kalin(n1, n0)
+	// İnce taraf çıkıntıdır. İki taraf da ince ve benzerse (ör. ince tabandan yükselen diş)
+	// iki yorum da denenir, daha zayıf (gerçekçi) olan kalır.
+	tek := func(nIn, nTab mesh.Vec3, t float64) *ZayifNokta {
+		if math.IsInf(t, 1) || t < 0.3 || t > 8 {
+			zayifIz("sonsuz-ince", p, t0, t1, L_)
+			return nil
+		}
+		return cikintiYorum(m, b, kb, k, p, nIn, nTab, t, parca, baski, mz)
+	}
+	if !math.IsInf(t0, 1) && !math.IsInf(t1, 1) && math.Max(t0, t1) < 1.3*math.Min(t0, t1) {
+		a, c := tek(n0, n1, t0), tek(n1, n0, t1)
+		if a == nil || (c != nil && c.KuvvetN < a.KuvvetN) {
+			return c
+		}
+		return a
+	}
 	if t1 < t0 {
-		nIn, nTab, t = n1, n0, t1
+		return tek(n1, n0, t1)
 	}
-	if math.IsInf(t, 1) || t < 0.3 || t > 8 {
-		return nil
-	}
-	diger := math.Max(t0, t1)
-	if !math.IsInf(diger, 1) && diger < 1.3*t {
-		// İki taraf da benzer kalınlıkta: çıkıntı değil, düz bir köşe
-		return nil
-	}
+	return tek(n0, n1, t0)
+}
+
+// cikintiYorum, köşede nIn normalli ince duvarın nTab yönünde uzanan bir çıkıntı olduğu
+// varsayımıyla uzunluğu, kesiti ve kopma kuvvetini ölçer.
+func cikintiYorum(m *mesh.Mesh, b *mesh.BVH, kb KoseBolge, k mesh.Kenar, p, nIn, nTab mesh.Vec3, t float64, parca int, baski mesh.Vec3, mz Malzeme) *ZayifNokta {
+	var t0, t1, L_ float64
 	eksen := nTab.Norm()
 	// Kök: ince duvarın orta düzlemi; uç: eksen boyunca duvarın bittiği yer
 	kok := p.Sub(nIn.Scale(t / 2))
 	L := isinMesafe(b, kok.Add(eksen.Scale(0.3)), eksen, 120)
+	L_ = L
 	if math.IsInf(L, 1) {
+		zayifIz("uc-yok", p, t0, t1, L_)
 		return nil
 	}
 	L += 0.3
 	// Yazı kabartması, çentik gibi kısa yükseltiler çıkıntı sayılmaz
 	if L < 3 || L < 1.2*t {
+		zayifIz("kisa", p, t0, t1, L_)
 		return nil
 	}
 	uc := kok.Add(eksen.Scale(L))
 	sinFi := math.Abs(eksen.Dot(baski.Norm()))
 	ks, _ := KirisHesapla(m, Yuk{Uc: uc, UcUcgen: k.U[0], Kok: &kok, Yon: nIn, Kuvvet: 1}, mz, sinFi)
 	if ks == nil || ks.ToplamMPa <= 0 {
+		zayifIz("kiris-yok", p, t0, t1, L_)
 		return nil
 	}
 	S := mz.EtkinDayanim(sinFi)

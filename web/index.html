@@ -98,6 +98,7 @@
 <!-- Üst Çubuk Bitir -->
 
 <main class="duzen">
+  <button class="dugme simgeli panel-ac" id="sagAc" title="Paneli göster (Ctrl+B)"><svg class="ik"><use href="#i-analiz"/></svg>Panel</button>
 
   <!-- Sol Panel: Nesneler Başla -->
   <aside class="sol">
@@ -195,11 +196,13 @@
 
   <!-- Sağ Panel: Denetçi Başla -->
   <aside class="sag">
+    <div class="sag-tutamak" id="sagTutamak" title="Sürükle: genişlet / daralt · çift tık: varsayılan"></div>
     <nav class="sekmeler" role="tablist" id="sekmeler">
       <button role="tab" data-sekme="analiz" class="secili"><svg class="ik"><use href="#i-analiz"/></svg>Analiz<span class="sekme-rozet" id="rozetAnaliz" hidden></span></button>
       <button role="tab" data-sekme="dayanim"><svg class="ik"><use href="#i-kalkan"/></svg>Dayanım<span class="sekme-rozet" id="rozetDayanim" hidden></span></button>
       <button role="tab" data-sekme="baski"><svg class="ik"><use href="#i-yazici"/></svg>Baskı<span class="sekme-rozet" id="rozetBaski" hidden></span></button>
       <button role="tab" data-sekme="duzenle"><svg class="ik"><use href="#i-anahtar"/></svg>Düzenle</button>
+      <button class="sekme-kapat" id="sagKapat" title="Paneli gizle (Ctrl+B)" aria-label="Paneli gizle"><svg class="ik"><use href="#i-carpi"/></svg></button>
     </nav>
     <div class="sag-bos">Önce bir model açın. Analizler model açılınca kendiliğinden başlar.</div>
 
@@ -543,6 +546,7 @@
         <tr><td>Model aç</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
         <tr><td>Dışa aktar</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
         <tr><td>Dilimleyiciye aktar (3MF, ayarlı)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> (seçim varsa yalnız seçilenler)</td></tr>
+        <tr><td>Sağ paneli gizle / göster</td><td><kbd>Ctrl</kbd>+<kbd>B</kbd> · kenarını sürükle: genişlet</td></tr>
         <tr><td>Bu liste</td><td><kbd>?</kbd> · <kbd>F1</kbd></td></tr>
         <tr><th colspan="2">Parça</th></tr>
         <tr><td>Seç / seçimi kaldır</td><td>Tıkla · boşluğa tıkla · <kbd>Esc</kbd></td></tr>

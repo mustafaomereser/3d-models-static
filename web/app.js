@@ -314,6 +314,35 @@ function boyutla() {
   kamera.updateProjectionMatrix();
 }
 new ResizeObserver(() => { boyutla(); kirlet(); }).observe(tuval.parentElement);
+
+// === Sağ Panel Boyutu Başla ===
+// Sürükleyerek genişlet / daralt (240–720 px), çift tık varsayılan; Ctrl+B ya da × ile gizle / göster.
+(() => {
+  const duzen = document.querySelector('.duzen');
+  const t = $('sagTutamak');
+  const kaydet = () => localStorage.setItem('sagPanel', JSON.stringify({ gen: parseInt(duzen.style.getPropertyValue('--sag-gen'), 10) || 360, kapali: duzen.classList.contains('sag-kapali') }));
+  const ayar = JSON.parse(localStorage.getItem('sagPanel') || '{}');
+  if (ayar.gen) duzen.style.setProperty('--sag-gen', `${ayar.gen}px`);
+  if (ayar.kapali) duzen.classList.add('sag-kapali');
+  t.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    t.setPointerCapture(e.pointerId);
+    t.classList.add('aktif');
+    const sag = duzen.getBoundingClientRect().right;
+    const hareket = (ev) => duzen.style.setProperty('--sag-gen', `${Math.round(Math.min(720, Math.max(240, sag - ev.clientX)))}px`);
+    const bitir = () => { t.classList.remove('aktif'); t.removeEventListener('pointermove', hareket); t.removeEventListener('pointerup', bitir); kaydet(); };
+    t.addEventListener('pointermove', hareket);
+    t.addEventListener('pointerup', bitir);
+  });
+  t.addEventListener('dblclick', () => { duzen.style.setProperty('--sag-gen', '360px'); kaydet(); });
+  window.sagPanelDegistir = () => { duzen.classList.toggle('sag-kapali'); kaydet(); };
+  $('sagKapat').addEventListener('click', sagPanelDegistir);
+  $('sagAc').addEventListener('click', sagPanelDegistir);
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyB' && !e.target.closest?.('input, textarea, select')) { e.preventDefault(); sagPanelDegistir(); }
+  });
+})();
+// Sağ Panel Boyutu Bitir
 boyutla();
 
 // Sahne yalnız gerektiğinde çizilir: kamera hareket ederken (damping dahil) ya da
@@ -3534,7 +3563,7 @@ async function zayifBul() {
   const bitir = isBaslat('Zayıf noktalar aranıyor…');
   try {
     const parcalar = durum.secim.size ? [...durum.secim] : durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
-    const j = await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar, yonler: zayifYonler(), maks: 10 });
+    const j = await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar, yonler: zayifYonler(), maks: 15 });
     durum.zayif = j.noktalar || [];
     zayifYaz();
     zayifCiz();
