@@ -479,6 +479,149 @@ function ortakIstek() {
 }
 // Yardımcılar Bitir
 
+// === Son Açılanlar ve Oturum Başla ===
+// Açılan dosyalar (en son 6) tarayıcının IndexedDB deposunda dosyanın kendisiyle birlikte saklanır:
+// yol bilgisine gerek kalmadan tek tıkla yeniden açılır. Her dosyanın yanında son oturum durumu
+// (plakalar, yön ve konumlar, gizli parçalar, kilitler, işaretli kırılma/yükler, malzeme) tutulur;
+// dosya yeniden açılınca kaldığı yerden devam eder. Diskteki dosyaya hiçbir şey yazılmaz.
+const oturumDB = (() => {
+  let db = null;
+  const ac = () => db || (db = new Promise((ok, red) => {
+    const r = indexedDB.open('fdm-analizor', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('son', { keyPath: 'anahtar' });
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => red(r.error);
+  }));
+  const is = async (kip, fn) => {
+    const d = await ac();
+    return new Promise((ok, red) => {
+      const t = d.transaction('son', kip);
+      const sonuc = fn(t.objectStore('son'));
+      t.oncomplete = () => ok(sonuc?.result);
+      t.onerror = () => red(t.error);
+    });
+  };
+  return {
+    hepsi: () => is('readonly', (s) => s.getAll()),
+    al: (k) => is('readonly', (s) => s.get(k)),
+    koy: (v) => is('readwrite', (s) => s.put(v)),
+    sil: (k) => is('readwrite', (s) => s.delete(k)),
+  };
+})();
+const SON_SAYI = 6;
+const dosyaAnahtari = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+
+async function sonAcilanEkle(dosya) {
+  try {
+    const anahtar = dosyaAnahtari(dosya);
+    const eski = await oturumDB.al(anahtar);
+    await oturumDB.koy({ anahtar, ad: dosya.name, boyut: dosya.size, zaman: Date.now(), dosya, oturum: eski?.oturum || null });
+    const hepsi = (await oturumDB.hepsi()).sort((a, b) => b.zaman - a.zaman);
+    for (const x of hepsi.slice(SON_SAYI)) await oturumDB.sil(x.anahtar);
+  } catch (err) { console.warn('son açılanlar kaydedilemedi', err); }
+  sonAcilanYaz();
+}
+
+// oturumAnlik: kalıcı saklanabilir (Three nesnesi içermeyen) oturum durumu
+function oturumAnlik() {
+  if (!durum.model || !durum.yerlesim) return null;
+  return {
+    parcaSayisi: durum.model.parcalar.length,
+    yerlesim: durum.yerlesim.map((y) => ({ q: [y.q.x, y.q.y, y.q.z, y.q.w], x: y.x, y: y.y, plaka: y.plaka })),
+    plakaSayisi: durum.plakaSayisi,
+    kilit: [...durum.plakaKilit],
+    gorunur: durum.parcaGorunur.slice(),
+    agac: durum.model.agac ? structuredClone(durum.model.agac) : null,
+    yukler: structuredClone(durum.yukler),
+    malzeme: durum.malzeme,
+  };
+}
+
+let oturumZamanlayici = 0;
+function oturumKaydetZamanla() {
+  clearTimeout(oturumZamanlayici);
+  oturumZamanlayici = setTimeout(oturumKaydet, 1200);
+}
+async function oturumKaydet() {
+  clearTimeout(oturumZamanlayici);
+  const k = durum.dosyaAnahtar;
+  // Obje ekleme gibi gövde sayısını değiştiren işlemlerden sonra eski dosyaya uymaz: kaydedilmez
+  if (!k || !durum.model || durum.model.parcalar.length !== durum.dosyaParcaSayisi) return;
+  try {
+    const x = await oturumDB.al(k);
+    if (!x) return;
+    x.oturum = oturumAnlik();
+    x.zaman = Date.now();
+    await oturumDB.koy(x);
+  } catch (err) { console.warn('oturum kaydedilemedi', err); }
+}
+window.addEventListener('beforeunload', () => { oturumKaydet(); });
+
+async function sonAcilanYaz() {
+  let hepsi = [];
+  try { hepsi = (await oturumDB.hepsi()).sort((a, b) => b.zaman - a.zaman); } catch { /* depo yok */ }
+  const kap = $('sonAcilanListe');
+  kap.innerHTML = '';
+  $('sonAcilanlar').hidden = !hepsi.length;
+  for (const x of hepsi) {
+    const b = document.createElement('button');
+    b.className = 'son-oge';
+    b.innerHTML = `<span>${kacis(x.ad)}<small>${new Date(x.zaman).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })} · ${fmt(x.boyut / 1048576, 1)} MB${x.oturum ? ' · kaldığın yerden devam' : ''}</small></span>${simge('ac')}`;
+    b.onclick = () => sonAcilanAc(x.anahtar);
+    kap.appendChild(b);
+  }
+  durum.sonAcilanlar = hepsi;
+}
+
+async function sonAcilanAc(anahtar) {
+  const x = await oturumDB.al(anahtar);
+  if (!x) { hataGoster('Dosya listede yok.'); sonAcilanYaz(); return; }
+  if (durum.model && !(await kapatOnay())) return;
+  dosyaYukle(x.dosya, x.oturum);
+}
+
+function sonAcilanMenu(xk, yk) {
+  const liste = durum.sonAcilanlar || [];
+  const o = [{ baslik: 'Son açılanlar', alt: liste.length ? 'Kaldığın yerden devam eder' : 'Henüz dosya açılmadı' }];
+  for (const x of liste) o.push({ ad: x.ad, alt: `${new Date(x.zaman).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}${x.oturum ? ' · oturum kayıtlı' : ''}`, simge: 'ac', eylem: () => sonAcilanAc(x.anahtar) });
+  if (liste.length) o.push('-', { ad: 'Listeyi temizle', simge: 'carpi', tehlike: true, eylem: async () => { for (const x of liste) await oturumDB.sil(x.anahtar); sonAcilanYaz(); } });
+  menuGoster($('baglamMenu'), xk, yk, o);
+}
+$('sonAcilanDugme').addEventListener('click', (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); sonAcilanMenu(r.left, r.bottom + 4); });
+
+// onayIste: tarayıcı confirm'i yerine uygulama içi onay (WebView'i kilitlemez)
+function onayIste(baslik, metin, evet = 'Tamam') {
+  return new Promise((ok) => {
+    $('onayBaslik').textContent = baslik;
+    $('onayMetin').textContent = metin;
+    $('onayEvet').textContent = evet;
+    $('onayPencere').hidden = false;
+    const bitir = (v) => { $('onayPencere').hidden = true; $('onayEvet').onclick = $('onayHayir').onclick = null; ok(v); };
+    $('onayEvet').onclick = () => bitir(true);
+    $('onayHayir').onclick = () => bitir(false);
+    $('onayEvet').focus();
+  });
+}
+
+// kapatOnay: sunucudaki düzenlemeler (kaburga, kalınlaştırma, silme…) dışa aktarılmadıysa kaybolur
+async function kapatOnay() {
+  const modelAdimi = durum.geri.some((a) => a.tur === 'model');
+  if (!modelAdimi) return true;
+  return onayIste('Model kapatılsın mı?', 'Yerleşim ve işaretler saklandı; dosyayı yeniden açınca geri gelir. Ama geometri düzenlemeleri (kaburga, kalınlaştırma, silme, çoğaltma) kaybolur. Saklamak için önce Dışa aktar ile 3MF / STL alın.', 'Kapat');
+}
+
+async function modelKapat() {
+  if (!durum.model) return;
+  if (!(await kapatOnay())) return;
+  await oturumKaydet();
+  // Uygulama sıfırdan başlar (tüm paneller, sahne, geri al geçmişi temizlenir)
+  history.replaceState(null, '', location.pathname);
+  location.reload();
+}
+$('modelKapat').addEventListener('click', modelKapat);
+sonAcilanYaz();
+// Son Açılanlar ve Oturum Bitir
+
 // === Dosya Yükleme Başla ===
 for (const id of ['dosyaGirdi', 'dosyaGirdi2']) {
   $(id).addEventListener('change', (e) => {
@@ -507,8 +650,10 @@ function yukGoster(metin, oran) {
   $('yukCubuk').style.width = oran == null ? '100%' : `${Math.round(oran * 100)}%`;
 }
 
-function dosyaYukle(dosya) {
+function dosyaYukle(dosya, oturum = null) {
   if (durum.akis) { durum.akis.close(); durum.akis = null; }
+  oturumKaydet(); // açık dosyanın son durumu saklansın
+  sonAcilanEkle(dosya);
   yukGoster(`Gönderiliyor: ${dosya.name}`, 0);
   const bitir = isBaslat(`Açılıyor: ${dosya.name}`);
   const xhr = new XMLHttpRequest();
@@ -533,7 +678,18 @@ function dosyaYukle(dosya) {
     durum.baskiYonu = [0, 0, 1];
     durum.yonAday = null;
     durum.yonOnerileri = [];
+    durum.dosyaAnahtar = dosyaAnahtari(dosya);
+    durum.dosyaParcaSayisi = j.parcalar?.length || 1;
+    // Kaldığın yerden devam: gövde sayısı aynıysa yerleşim, işaretler ve malzeme geri gelir
+    const devam = oturum && oturum.parcaSayisi === durum.dosyaParcaSayisi;
+    if (devam) {
+      const d = oturum.yerlesim.map((o) => ({ q: new THREE.Quaternion(...o.q), x: o.x, y: o.y, plaka: o.plaka }));
+      durum.yerlesimDevral = Object.assign(d, { gorunur: oturum.gorunur, plakaSayisi: oturum.plakaSayisi, kilit: oturum.kilit, agac: oturum.agac });
+      durum.yukler = oturum.yukler || [];
+      if (oturum.malzeme) { durum.malzeme = oturum.malzeme; $('malzemeSec').value = oturum.malzeme; }
+    }
     await modelYukle(j);
+    if (devam) { kameraSifirla(); bilgiGoster('Kaldığın yerden devam: yerleşim ve işaretler geri yüklendi.'); }
   };
   xhr.send(dosya);
 }
@@ -1977,6 +2133,7 @@ window.addEventListener('keydown', (e) => {
   menuKapat();
   if (durum.secMod) { durum.bekleyenYuk = null; secimBitir(); yukleriCiz(); }
   for (const p of ['otomatikPencere', 'malzemePencere', 'kisayolPencere', 'projePencere']) $(p).hidden = true;
+  if (!$('onayPencere').hidden) $('onayHayir').click();
 });
 
 // GPU ile seçim: imlecin altındaki tek piksel, her üçgenin numarasını renk olarak
@@ -2457,6 +2614,7 @@ function yukYonu(y) {
 $('yukEkle').addEventListener('click', () => secimBaslat('yukUc'));
 
 function yukTamamla(y) {
+  oturumKaydetZamanla();
   durum.yukler.push(y);
   durum.bekleyenYuk = null;
   durum.seciliYuk = durum.yukler.length - 1;
@@ -2718,6 +2876,7 @@ function yerlesimAnlik() {
 }
 
 function geriEkle(adim) {
+  oturumKaydetZamanla();
   adim.zaman = Date.now();
   durum.geri.push(adim);
   if (durum.geri.length > 200) durum.geri.shift();
@@ -3451,6 +3610,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, select, textarea')) return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === 'o') { e.preventDefault(); $('dosyaGirdi').click(); return; }
+  if (e.ctrlKey && (k === 'w' || e.code === 'KeyW')) { e.preventDefault(); modelKapat(); return; }
   // Geri al / yinele: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z (Türkçe klavyede de e.code ile)
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || e.code === 'KeyZ')) { e.preventDefault(); e.shiftKey ? ileriAl() : geriAl(); return; }
   if ((e.ctrlKey || e.metaKey) && (k === 'y' || e.code === 'KeyY')) { e.preventDefault(); ileriAl(); return; }

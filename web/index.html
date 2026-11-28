@@ -61,6 +61,7 @@
   <div class="dosya">
     <span class="dosya-adi" id="dosyaAdi">Model açılmadı</span>
     <span class="rozet notr" id="dosyaBicim" hidden></span>
+    <button class="dosya-kapat" id="modelKapat" title="Modeli kapat (Ctrl+W)" aria-label="Modeli kapat"><svg class="ik"><use href="#i-carpi"/></svg></button>
   </div>
   <div class="bosluk"></div>
 
@@ -87,6 +88,7 @@
     <input type="file" id="dosyaGirdi" accept=".stl,.3mf,.gcode,.gco" hidden>
     <svg class="ik"><use href="#i-ac"/></svg>Aç
   </label>
+  <button class="dugme simge-dugme" id="sonAcilanDugme" title="Son açılanlar" aria-haspopup="menu"><svg class="ik"><use href="#i-asagi"/></svg></button>
   <label class="dugme simgeli" title="Sahneye başka bir STL / 3MF / G-code ekle (Ctrl+I). Dosyalara yazılmaz.">
     <input type="file" id="ekleGirdi" accept=".stl,.3mf,.gcode,.gco" hidden>
     <svg class="ik"><use href="#i-arti"/></svg>Ekle
@@ -167,6 +169,10 @@
           <input type="file" id="dosyaGirdi2" accept=".stl,.3mf,.gcode,.gco" hidden>
           <svg class="ik"><use href="#i-ac"/></svg>Dosya seç
         </label>
+        <div class="son-acilanlar" id="sonAcilanlar" hidden>
+          <div class="menu-grup">Son açılanlar · kaldığın yerden devam</div>
+          <div id="sonAcilanListe"></div>
+        </div>
         <ul class="bos-liste">
           <li><b>3MF</b> dilimleyici projesi: plakadaki tüm nesneler ve baskı ayarları okunur</li>
           <li><b>G-code</b> basılan hacim yeniden kurulur, profil denetlenir</li>
@@ -501,6 +507,18 @@
 </div>
 <!-- Otomatik İyileştirme Penceresi Bitir -->
 
+<!-- Onay Penceresi Başla -->
+<div class="pencere-arka" id="onayPencere" hidden>
+  <div class="pencere dar-pencere" role="dialog" aria-labelledby="onayBaslik">
+    <div class="pencere-ust"><h2 id="onayBaslik"></h2><p id="onayMetin"></p></div>
+    <div class="pencere-alt">
+      <button class="dugme hayalet" id="onayHayir">Vazgeç</button>
+      <button class="dugme birincil" id="onayEvet">Tamam</button>
+    </div>
+  </div>
+</div>
+<!-- Onay Penceresi Bitir -->
+
 <!-- Dilimleyici Projesi Penceresi Başla -->
 <div class="pencere-arka" id="projePencere" hidden>
   <div class="pencere" role="dialog" aria-labelledby="projeBaslik">
@@ -544,6 +562,7 @@
         <tr><th colspan="2">Genel</th></tr>
         <tr><td>Geri al / yinele</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>
         <tr><td>Model aç</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
+        <tr><td>Modeli kapat</td><td><kbd>Ctrl</kbd>+<kbd>W</kbd></td></tr>
         <tr><td>Dışa aktar</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
         <tr><td>Dilimleyiciye aktar (3MF, ayarlı)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> (seçim varsa yalnız seçilenler)</td></tr>
         <tr><td>Sağ paneli gizle / göster</td><td><kbd>Ctrl</kbd>+<kbd>B</kbd> · kenarını sürükle: genişlet</td></tr>

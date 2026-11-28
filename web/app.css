@@ -50,6 +50,16 @@ kbd { font: 500 10.5px var(--sayi); padding: 1px 5px; border-radius: 4px; border
 .dosya { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dosya-adi { color: var(--soluk); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
 body:not(.modelsiz) .dosya-adi { color: var(--metin); font-weight: 500; }
+.dosya-kapat { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-kucuk); background: none; color: var(--sonuk); cursor: pointer; }
+.dosya-kapat:hover { color: var(--metin); background: var(--yuzey-2); }
+.dosya-kapat .ik { width: 13px; height: 13px; }
+body.modelsiz .dosya-kapat { display: none; }
+.simge-dugme { width: 30px; padding: 0; justify-content: center; margin-left: -4px; }
+.son-acilanlar { pointer-events: auto; text-align: left; margin: 14px 0 4px; width: 100%; }
+.son-oge { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; width: 100%; padding: 8px 10px; margin-top: 4px; border: 1px solid var(--cizgi-2); border-radius: var(--r); background: var(--zemin); color: var(--metin); cursor: pointer; text-align: left; }
+.son-oge:hover { border-color: var(--vurgu); }
+.son-oge small { display: block; color: var(--sonuk); font-size: 11px; margin-top: 2px; }
+.dar-pencere { max-width: 420px; }
 /* Üst Çubuk Bitir */
 
 /* === Düğmeler Başla === */
