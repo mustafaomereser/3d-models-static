@@ -23,7 +23,9 @@ const durum = {
   yonAday: null,        // uygulanmış öneri (rapor için)
   yonOnerileri: [],
   parcaGorunur: [],
-  seciliParca: -1,
+  seciliParca: -1,     // tek parça seçiliyse o; seçim yok ya da birden çoksa -1
+  secim: new Set(),     // seçili parçalar (Ctrl/Shift+tık, Ctrl+A)
+  plakaKilit: new Set(), // kilitli plakalar: sığdırma ve taşıma bunlara dokunmaz
   yukler: [],           // {ad, uc, kok, yonTip, kuvvet, yuzeyN}
   seciliYuk: -1,
   yukDegerlendirme: null,
@@ -153,18 +155,141 @@ function plakalariCiz() {
     plakaGrup.add(g);
   }
   plakaGrup.visible = $('tablaGoster').checked;
+  plakaAraclariKur.imza = null;
 }
 
 // plakaRenkleri: seçili parçanın plakası vurgulu, taşan parçası olan plaka kırmızı
 function plakaRenkleri() {
   kirlet();
-  const aktif = durum.yerlesim?.[durum.seciliParca]?.plaka;
+  const aktif = new Set([...durum.secim].map((i) => durum.yerlesim?.[i]?.plaka));
   const tasan = new Set((durum.yerlesim || []).filter((y, i) => y.sigmiyor && durum.parcaGorunur[i]).map((y) => y.plaka));
   for (const g of plakaGrup.children) {
     const k = g.userData.k;
-    g.userData.kenar.material.color.setHex(tasan.has(k) ? 0xff6369 : k === aktif ? 0x3b9eff : 0x4a505b);
+    g.userData.kenar.material.color.setHex(tasan.has(k) ? 0xff6369 : aktif.has(k) ? 0x3b9eff : durum.plakaKilit.has(k) ? 0xc9a227 : 0x4a505b);
+  }
+  plakaAraclariKur();
+}
+
+// === Plaka Araç Düğmeleri Başla ===
+// Her plakanın sağ üst köşesinde dikey düğme sütunu (sil, seç, diz, kilit, menü) ve son
+// plakanın yanında "plaka ekle". Konumları her çizimde 3B köşenin ekran izdüşümünden alınır.
+const plakaAraclari = document.getElementById('plakaAraclari');
+const kilitli = (k) => durum.plakaKilit.has(k);
+// hareketli: kilitli plakalardaki parçalar taşınmaz, çevrilmez, yeniden dizilmez
+const hareketli = (liste) => liste.filter((i) => !kilitli(durum.yerlesim[i].plaka));
+
+function plakaAraclariKur() {
+  if (!plakaAraclari) return;
+  const imza = durum.model ? `${durum.plakaSayisi}|${[...durum.plakaKilit].sort().join(',')}` : '';
+  if (imza === plakaAraclariKur.imza) return;
+  plakaAraclariKur.imza = imza;
+  plakaAraclari.innerHTML = '';
+  if (!durum.model) return;
+  const dugme = (ad, ikon, eylem, sinif = '') => {
+    const b = document.createElement('button');
+    b.className = `plaka-dugme ${sinif}`;
+    b.title = ad;
+    b.setAttribute('aria-label', ad);
+    b.innerHTML = simge(ikon);
+    b.onclick = (e) => { e.stopPropagation(); eylem(e); };
+    return b;
+  };
+  for (let k = 1; k <= durum.plakaSayisi; k++) {
+    const d = document.createElement('div');
+    d.className = 'plaka-arac';
+    d.dataset.k = k;
+    const kl = kilitli(k);
+    d.append(
+      dugme(durum.plakaSayisi > 1 ? `Plaka ${k}'yi sil` : 'Son plaka silinemez', 'carpi', () => plakaSil(k), durum.plakaSayisi > 1 && !kl ? 'tehlike' : 'pasif'),
+      dugme(`Plaka ${k}'deki parçaları seç`, 'kupler', () => plakaSec(k)),
+      dugme(kl ? 'Plaka kilitli: dizilemez' : `Plaka ${k}'yi otomatik diz`, 'izgara', () => plakalaraSigdir(k), kl ? 'pasif' : ''),
+      dugme(kl ? 'Kilidi aç' : 'Plakayı kilitle (sığdırma ve taşıma dokunmaz)', kl ? 'kilit' : 'kilit-acik', () => plakaKilitle(k), kl ? 'aktif' : ''),
+      dugme('Plaka menüsü', 'nokta', (e) => { const r = e.currentTarget.getBoundingClientRect(); grupMenuAc(r.right, r.top, plakaDugumu(k)); }),
+    );
+    // Son plakanın sütununda, ayrık duran "plaka ekle"
+    if (k === durum.plakaSayisi) d.append(dugme('Yeni boş plaka ekle', 'arti', plakaEkle, 'ekle'));
+    plakaAraclari.appendChild(d);
+  }
+  kirlet();
+}
+
+// plakaAraclariKonumla: çizimden hemen sonra çağrılır; düğmeleri plaka köşelerine taşır
+const _pk = new THREE.Vector3();
+function plakaAraclariKonumla() {
+  if (!plakaAraclari) return;
+  const goster = !!durum.model && $('tablaGoster').checked && !durum.secMod;
+  plakaAraclari.hidden = !goster;
+  if (!goster) return;
+  const r = tuval.getBoundingClientRect();
+  const { w, d } = durum.tabla;
+  for (const el of plakaAraclari.children) {
+    const k = +el.dataset.k, [cx, cy] = plakaMerkez(k);
+    _pk.set(cx + w / 2, cy + d / 2, 0).project(kamera);
+    const x = (_pk.x + 1) / 2 * r.width, y = (1 - _pk.y) / 2 * r.height;
+    const gor = _pk.z < 1 && x > -40 && x < r.width + 40 && y > -40 && y < r.height + 40;
+    el.style.display = gor ? '' : 'none';
+    if (gor) el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 }
+
+function plakaDugumu(k) {
+  return { anahtar: `pl${k}`, ad: `Plaka ${k}`, parcalar: durum.yerlesim.map((y, i) => (y.plaka === k ? i : -1)).filter((i) => i >= 0), plaka: k };
+}
+
+function plakaEkle() {
+  kaydet('Plaka ekle');
+  durum.plakaSayisi++;
+  tablaGuncelle();
+  parcaListeYaz();
+  kameraSifirla();
+}
+
+function plakaSec(k) {
+  const liste = durum.yerlesim.map((y, i) => (y.plaka === k && durum.parcaGorunur[i] ? i : -1)).filter((i) => i >= 0);
+  if (!liste.length) { bilgiGoster(`Plaka ${k} boş.`); return; }
+  secimAyarla(liste);
+}
+
+function plakaKilitle(k) {
+  kaydet(kilitli(k) ? 'Plaka kilidini aç' : 'Plakayı kilitle');
+  kilitli(k) ? durum.plakaKilit.delete(k) : durum.plakaKilit.add(k);
+  plakaRenkleri();
+  parcaListeYaz();
+  bilgiGoster(kilitli(k) ? `Plaka ${k} kilitlendi: sığdırma, sürükleme ve döndürme bu plakadaki parçalara dokunmaz.` : `Plaka ${k} kilidi açıldı.`);
+}
+
+// plakaSil: plakayı kaldırır; sağındaki plakalar bir sola kayar. Üstündeki parçalar silinmez
+// (model analiz içindir): son kilitsiz plakaya alınıp o plaka yeniden dizilir.
+function plakaSil(k) {
+  if (durum.plakaSayisi <= 1) { bilgiGoster('Tek plaka silinemez.'); return; }
+  if (kilitli(k)) { bilgiGoster(`Plaka ${k} kilitli; silmek için önce kilidi açın.`); return; }
+  kaydet('Plakayı sil');
+  const adim = durum.tabla.w + plakaAraligi();
+  const yetim = [], kayan = [];
+  durum.yerlesim.forEach((y, i) => {
+    if (y.plaka === k) yetim.push(i);
+    else if (y.plaka > k) { y.plaka--; y.x -= adim; kayan.push(i); }
+  });
+  durum.plakaKilit = new Set([...durum.plakaKilit].map((x) => (x > k ? x - 1 : x)));
+  durum.plakaSayisi--;
+  if (kayan.length) parcalariYerlestir(kayan);
+  if (yetim.length) {
+    let hedef = durum.plakaSayisi;
+    while (hedef >= 1 && kilitli(hedef)) hedef--;
+    if (hedef < 1) hedef = ++durum.plakaSayisi;
+    const [cx, cy] = plakaMerkez(hedef);
+    for (const i of yetim) Object.assign(durum.yerlesim[i], { plaka: hedef, x: cx, y: cy });
+    parcalariYerlestir(yetim);
+    plakalaraSigdir(hedef, { kayitsiz: true, sessiz: true });
+    bilgiGoster(`Plaka ${k} silindi; üstündeki ${yetim.length} parça Plaka ${hedef}'ye alındı ve dizildi.`);
+  } else {
+    bilgiGoster(`Plaka ${k} silindi.`);
+  }
+  tablaGuncelle();
+  parcaListeYaz();
+  kameraSifirla();
+}
+// Plaka Araç Düğmeleri Bitir
 // Plakalar Bitir
 
 
@@ -198,7 +323,7 @@ function ciz() {
     boyutla();
     kirlet();
   }
-  if (hareket || simdi < kirliBitis) renderer.render(sahne, kamera);
+  if (hareket || simdi < kirliBitis) { renderer.render(sahne, kamera); plakaAraclariKonumla(); }
   requestAnimationFrame(ciz);
 }
 requestAnimationFrame(ciz);
@@ -371,7 +496,7 @@ function dosyaYukle(dosya) {
 // modelYukle, bir model özetinin geometrisini alıp sahneyi kurar ve analizleri başlatır.
 async function modelYukle(ozet) {
   // Düzenleme / geri al: yerleşim ve seçim korunur
-  const secDevral = durum.yerlesimDevral ? durum.seciliParca : -1;
+  const secDevral = durum.yerlesimDevral ? [...durum.secim] : [];
   history.replaceState(null, "", `#model=${ozet.id}`);
   try {
     yukGoster('Geometri alınıyor…', null);
@@ -382,7 +507,7 @@ async function modelYukle(ozet) {
   } finally {
     $('yukleniyor').hidden = true;
   }
-  if (secDevral >= 0 && secDevral < durum.model.parcalar.length) parcaSec(secDevral);
+  if (secDevral.length) secimAyarla(secDevral.filter((i) => i < durum.model.parcalar.length));
   kalinlikCalistir();
   koseleriGetir();
   yukleriCiz();
@@ -465,6 +590,7 @@ async function modelAc(ozet) {
   durum.tepeParca = tepeParca;
   durum.parcaGorunur = parcalar.map(() => true);
   durum.seciliParca = -1;
+  durum.secim = new Set();
   durum.seciliInce = durum.seciliKose = -1;
 
   // Lambert: PBR'a göre piksel başına çok daha ucuz; yüz normalleriyle CAD görünümü için yeterli
@@ -558,6 +684,7 @@ function yerlesimKur(ozet, devral) {
     else if (durum.tabla?.proje) durum.tabla = tablaVarsayilan();
   }
   durum.projeTabla = ozet.tabla || null;
+  if (!devral) durum.plakaKilit = new Set();
   tablaFormYaz();
 
   if (devral?.length === p.length) {
@@ -661,14 +788,15 @@ function tablaGuncelle() {
 
 // plakalaraSigdir: parçaları plakalarına raf düzeniyle dizer; sığmayanlar sonraki plakaya,
 // o da yetmezse yeni plakalara aktarılır. Tek plaka verilirse yalnız o (taşanlar yeni plakaya).
-function plakalaraSigdir(tek) {
+function plakalaraSigdir(tek, { kayitsiz = false, sessiz = false } = {}) {
   if (!durum.model) return;
-  kaydet('Plakalara sığdır');
+  if (tek && kilitli(tek)) { bilgiGoster(`Plaka ${tek} kilitli; dizmek için önce kilidi açın.`); return; }
+  if (!kayitsiz) kaydet('Plakalara sığdır');
   const { w: W, d: D } = durum.tabla;
   const kenar = 3, bosluk = 4;
   const kW = W - 2 * kenar, kD = D - 2 * kenar; // kullanılabilir alan
   const gorunur = (i) => durum.parcaGorunur[i];
-  const sira = tek ? [tek] : Array.from({ length: durum.plakaSayisi }, (_, k) => k + 1);
+  const sira = tek ? [tek] : Array.from({ length: durum.plakaSayisi }, (_, k) => k + 1).filter((k) => !kilitli(k));
   const degisen = [];
   let tasan = [], sigmayan = 0;
   const yerlestir = (liste, k) => {
@@ -728,26 +856,38 @@ function plakalaraSigdir(tek) {
   let guvenlik = 50;
   while (tasan.length && guvenlik--) {
     durum.plakaSayisi++;
+    durum.plakaKilit.delete(durum.plakaSayisi);
     const once = tasan.length;
     tasan = yerlestir(tasan, durum.plakaSayisi);
     if (tasan.length === once) break;
   }
   // Sondaki boş plakaları kaldır
-  while (durum.plakaSayisi > 1 && !durum.yerlesim.some((y) => y.plaka === durum.plakaSayisi)) durum.plakaSayisi--;
+  while (durum.plakaSayisi > 1 && !kilitli(durum.plakaSayisi) && !durum.yerlesim.some((y) => y.plaka === durum.plakaSayisi)) durum.plakaSayisi--;
   parcalariYerlestir(degisen);
+  if (sessiz) return;
   kameraSifirla();
+  const kilitSay = tek ? 0 : durum.plakaKilit.size;
   const plakalar = new Set(degisen.map((i) => durum.yerlesim[i].plaka)).size;
-  bilgiGoster(`${degisen.length} parça ${plakalar} plakaya yerleştirildi${sigmayan ? `; ${sigmayan} parça ${fmt(W, 0)} × ${fmt(D, 0)} tablaya hiçbir yönde sığmıyor` : ''}.`);
+  bilgiGoster(`${degisen.length} parça ${plakalar} plakaya yerleştirildi${sigmayan ? `; ${sigmayan} parça ${fmt(W, 0)} × ${fmt(D, 0)} tablaya hiçbir yönde sığmıyor` : ''}${kilitSay ? `; ${kilitSay} kilitli plakaya dokunulmadı` : ''}.`);
 }
 
 // plakayaTasi: parçayı başka bir plakaya (k > plakaSayisi ise yeni plakaya) götürür ve ortalar
-function plakayaTasi(i, k) {
+function plakayaTasi(liste, k) {
+  liste = [].concat(liste);
+  if (kilitli(k)) { bilgiGoster(`Plaka ${k} kilitli.`); return; }
+  const tasinan = hareketli(liste);
+  if (!tasinan.length) { bilgiGoster('Seçili parçalar kilitli plakada.'); return; }
   kaydet('Plakaya taşı');
-  if (k > durum.plakaSayisi) durum.plakaSayisi = k;
-  const y = durum.yerlesim[i];
-  [y.x, y.y] = plakaMerkez(k);
-  y.plaka = k;
-  parcalariYerlestir([i]);
+  if (k > durum.plakaSayisi) { durum.plakaSayisi = k; durum.plakaKilit.delete(k); }
+  for (const i of tasinan) {
+    const y = durum.yerlesim[i];
+    [y.x, y.y] = plakaMerkez(k);
+    y.plaka = k;
+  }
+  parcalariYerlestir(tasinan);
+  // Birden çok parça üst üste binmesin: hedef plaka yeniden dizilir
+  if (tasinan.length > 1) plakalaraSigdir(k, { kayitsiz: true, sessiz: true });
+  parcaListeYaz();
   kameraSifirla();
 }
 
@@ -823,7 +963,7 @@ for (const id of ['tablaW', 'tablaD', 'tablaH']) {
   });
 }
 $('plakaSigdir').addEventListener('click', () => plakalaraSigdir());
-$('plakaEkle').addEventListener('click', () => { kaydet('Plaka ekle'); durum.plakaSayisi++; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); });
+$('plakaEkle').addEventListener('click', plakaEkle);
 
 function tablaDurumYaz() {
   const tasan = durum.yerlesim.filter((y, i) => y.sigmiyor && durum.parcaGorunur[i]).length;
@@ -925,12 +1065,17 @@ function parcaListeYaz() {
   const acik = durum.agacAcik || (durum.agacAcik = new Set(['k']));
   const kok = agacDugumleri();
   // Seçili gövdenin üst düğümleri açık olsun
-  const yolBul = (d, yol) => {
-    if (d.parca === durum.seciliParca) return yol;
-    for (const c of d.cocuklar || []) { const r = yolBul(c, [...yol, d.anahtar]); if (r) return r; }
+  const yolBul = (d, yol, i) => {
+    if (d.parca === i) return yol;
+    for (const c of d.cocuklar || []) { const r = yolBul(c, [...yol, d.anahtar], i); if (r) return r; }
     return null;
   };
-  if (durum.seciliParca >= 0) for (const k of yolBul(kok, []) || []) acik.add(k);
+  // Seçim değiştiyse seçili gövdelerin üst düğümleri açılır (kullanıcının kapattıkları kapalı kalır)
+  const secImza = [...durum.secim].join(',');
+  if (secImza !== parcaListeYaz.secImza) {
+    parcaListeYaz.secImza = secImza;
+    for (const i of [...durum.secim].slice(0, 50)) for (const k of yolBul(kok, [], i) || []) acik.add(k);
+  }
 
   const satir = (d, derinlik) => {
     const li = document.createElement('li');
@@ -941,7 +1086,7 @@ function parcaListeYaz() {
     const acikMi = acik.has(d.anahtar);
     const bos = !yaprakMi && !govdeler.length;
     li.classList.toggle('gizli', gorunen === 0 && !bos);
-    li.classList.toggle('secili', yaprakMi ? durum.seciliParca === d.parca : (d.anahtar === 'k' && durum.seciliParca < 0));
+    li.classList.toggle('secili', yaprakMi ? durum.secim.has(d.parca) : (d.anahtar === 'k' && !durum.secim.size));
     let yan, rozet = '';
     if (yaprakMi) {
       const x = p[d.parca], y = durum.yerlesim[d.parca];
@@ -952,6 +1097,7 @@ function parcaListeYaz() {
       else if (!x.kapali) rozet = ' <span class="rozet orta" title="Mesh kapalı değil">açık</span>';
     } else {
       yan = bos ? 'boş' : `${govdeler.length}`;
+      if (d.plaka && kilitli(d.plaka)) rozet += ' <span class="rozet orta" title="Kilitli plaka">kilitli</span>';
       if (d.plaka && govdeler.some((i) => durum.yerlesim[i].sigmiyor && durum.parcaGorunur[i])) rozet = ' <span class="rozet kotu">taşan var</span>';
     }
     li.innerHTML =
@@ -964,8 +1110,8 @@ function parcaListeYaz() {
       const goster = gorunen === 0;
       kaydet(goster ? 'Göster' : 'Gizle');
       for (const i of govdeler) durum.parcaGorunur[i] = goster;
-      if (!goster && govdeler.includes(durum.seciliParca)) parcaSec(-1);
       parcaGorunurluk();
+      gizlileriSecimdenCikar();
       parcaListeYaz();
     });
     li.querySelector('.ok').onclick = (e) => {
@@ -974,15 +1120,17 @@ function parcaListeYaz() {
       acikMi ? acik.delete(d.anahtar) : acik.add(d.anahtar);
       parcaListeYaz();
     };
-    li.onclick = () => {
-      if (yaprakMi) parcaSec(d.parca);
+    li.onclick = (e) => {
+      const ek = e.ctrlKey || e.metaKey || e.shiftKey;
+      if (yaprakMi) parcaSec(d.parca, ek ? 'ekle' : undefined);
+      else if (ek && govdeler.length) secimAyarla([...durum.secim, ...govdeler.filter((i) => durum.parcaGorunur[i])]);
       else if (d.anahtar === 'k') parcaSec(-1);
       else if (!bos) { acikMi ? acik.delete(d.anahtar) : acik.add(d.anahtar); parcaListeYaz(); }
     };
     li.ondblclick = () => { if (yaprakMi) parcaOdaklan(d.parca); else if (d.plaka) plakaOdaklan(d.plaka); };
     li.oncontextmenu = (e) => {
       e.preventDefault();
-      if (yaprakMi) { if (durum.seciliParca !== d.parca) parcaSec(d.parca); baglamMenuAc(e.clientX, e.clientY, { parca: d.parca }); }
+      if (yaprakMi) { if (!durum.secim.has(d.parca)) parcaSec(d.parca); baglamMenuAc(e.clientX, e.clientY, { parca: d.parca }); }
       else grupMenuAc(e.clientX, e.clientY, d);
     };
     ol.appendChild(li);
@@ -996,6 +1144,7 @@ function grupMenuAc(x, y, d) {
   const o = [{ baslik: d.ad, alt: d.parcalar.length ? `${d.parcalar.length} gövde` : 'boş plaka' }];
   const goster = (secim) => { kaydet('Yalnız bunları göster'); durum.parcaGorunur = durum.parcaGorunur.map((_, i) => secim.includes(i)); parcaGorunurluk(); parcaListeYaz(); };
   if (d.parcalar.length) {
+    o.push({ ad: 'Bunları seç', simge: 'kupler', kisayol: d.anahtar === 'k' ? 'Ctrl+A' : undefined, eylem: () => secimAyarla(d.parcalar.filter((i) => durum.parcaGorunur[i])) });
     o.push({ ad: 'Yalnız bunları göster', simge: 'yalniz', eylem: () => goster(d.parcalar) });
     o.push({ ad: 'Gizle', simge: 'goz-kapali', eylem: () => { kaydet('Gizle'); for (const i of d.parcalar) durum.parcaGorunur[i] = false; parcaGorunurluk(); parcaListeYaz(); } });
   }
@@ -1003,30 +1152,39 @@ function grupMenuAc(x, y, d) {
   if (d.plaka) {
     const k = d.plaka;
     o.push('-', { grup: `Plaka ${k}` });
-    o.push({ ad: 'Bu plakayı düzenle', alt: 'Parçaları tablaya sığdır; taşanlar yeni plakaya', simge: 'izgara', eylem: () => plakalaraSigdir(k) });
+    o.push({ ad: 'Bu plakayı otomatik diz', alt: 'Parçaları ortadan dizer; taşanlar yeni plakaya', simge: 'izgara', devre: kilitli(k), eylem: () => plakalaraSigdir(k) });
+    o.push({ ad: kilitli(k) ? 'Plaka kilidini aç' : 'Plakayı kilitle', alt: kilitli(k) ? '' : 'Sığdırma, sürükleme ve döndürme dokunmaz', simge: kilitli(k) ? 'kilit-acik' : 'kilit', eylem: () => plakaKilitle(k) });
     o.push({ ad: 'Plakaya odaklan', simge: 'hedef', eylem: () => plakaOdaklan(k) });
     if (d.parcalar.length) o.push({ ad: `Plaka ${k} → STL indir`, alt: 'Tabladaki yerleşimiyle, dilimleyiciye hazır', simge: 'indir', eylem: () => plakaStlIndir(k) });
-    if (!d.parcalar.length && k === durum.plakaSayisi && k > 1) o.push({ ad: 'Boş plakayı kaldır', simge: 'carpi', eylem: () => { kaydet('Plaka kaldır'); durum.plakaSayisi--; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); } });
+    if (durum.plakaSayisi > 1) o.push({ ad: 'Plakayı sil', alt: d.parcalar.length ? 'Parçaları başka plakaya alınır' : '', simge: 'carpi', tehlike: true, devre: kilitli(k), eylem: () => plakaSil(k) });
   } else {
     o.push('-', { ad: 'Tüm plakalara sığdır', alt: `${fmt(durum.tabla.w, 0)} × ${fmt(durum.tabla.d, 0)} mm tablaya göre`, simge: 'izgara', kisayol: 'A', eylem: () => plakalaraSigdir() });
-    o.push({ ad: 'Yeni boş plaka ekle', simge: 'arti', eylem: () => { kaydet('Plaka ekle'); durum.plakaSayisi++; tablaGuncelle(); parcaListeYaz(); kameraSifirla(); } });
+    o.push({ ad: 'Yeni boş plaka ekle', simge: 'arti', eylem: plakaEkle });
   }
   menuGoster($('baglamMenu'), x, y, o);
 }
 
 function parcaGizle(i, gizle) {
   kaydet(gizle ? 'Gizle' : 'Göster');
-  durum.parcaGorunur[i] = !gizle;
-  if (gizle && durum.seciliParca === i) parcaSec(-1);
+  for (const j of [].concat(i)) durum.parcaGorunur[j] = !gizle;
   parcaListeYaz();
   parcaGorunurluk();
+  gizlileriSecimdenCikar();
+}
+
+// gizlileriSecimdenCikar: gizlenen parçalar seçimde kalmaz
+function gizlileriSecimdenCikar() {
+  const s = [...durum.secim].filter((i) => durum.parcaGorunur[i]);
+  if (s.length !== durum.secim.size) secimAyarla(s);
 }
 
 function yalnizGoster(i) {
   kaydet('Yalnız bunu göster');
-  durum.parcaGorunur = durum.parcaGorunur.map((_, j) => j === i);
+  const l = [].concat(i);
+  durum.parcaGorunur = durum.parcaGorunur.map((_, j) => l.includes(j));
   parcaListeYaz();
   parcaGorunurluk();
+  gizlileriSecimdenCikar();
 }
 
 function tumunuGoster() {
@@ -1038,25 +1196,80 @@ function tumunuGoster() {
 
 function secimDurumYaz() {
   const p = durum.model?.parcalar?.[durum.seciliParca];
-  $('sbSecim').textContent = p ? `Seçili: ${parcaAdi(durum.seciliParca)} · ${fmt(p.hacimMM3 / 1000, 1)} cm³ · sürükle: taşı` : (durum.model?.parcalar?.length > 1 ? 'Seçili: tüm plaka' : '');
+  const n = durum.secim.size;
+  const hacim = () => [...durum.secim].reduce((t, i) => t + durum.model.parcalar[i].hacimMM3, 0);
+  $('sbSecim').textContent = p ? `Seçili: ${parcaAdi(durum.seciliParca)} · ${fmt(p.hacimMM3 / 1000, 1)} cm³ · sürükle: taşı`
+    : n > 1 ? `Seçili: ${n} parça · ${fmt(hacim() / 1000, 1)} cm³ · sürükle: hepsini taşı · Ctrl+tık: ekle/çıkar`
+    : (durum.model?.parcalar?.length > 1 ? 'Seçim yok · Ctrl+A: tümünü seç' : '');
 }
 
-// parcaSec: parçayı seçer (i < 0: tümü). Kamera yerinde kalır; seçili parça çerçevelenir.
-// Baskı yönü, yön önerisi ve düşme testi seçili parçaya uygulanır.
-function parcaSec(i) {
-  durum.seciliParca = i;
+// parcaSec: parçayı seçer (i < 0: seçimi kaldır). mod 'ekle': Ctrl/Shift+tık gibi seçime
+// ekler ya da çıkarır. Kamera yerinde kalır; seçili parçalar çerçevelenir.
+// Baskı yönü, döndürme ve taşıma seçili parçalara; sunucu analizleri tek seçimde o parçaya uygulanır.
+function parcaSec(i, mod) {
+  if (mod === 'ekle' && i >= 0) {
+    const s = new Set(durum.secim);
+    s.has(i) ? s.delete(i) : s.add(i);
+    secimAyarla([...s]);
+  } else {
+    secimAyarla(i >= 0 ? [i] : []);
+  }
+}
+
+// secimAyarla: seçimi verilen parça listesi yapar
+function secimAyarla(liste) {
+  durum.secim = new Set(liste);
+  durum.seciliParca = durum.secim.size === 1 ? liste.find((i) => durum.secim.has(i)) : -1;
   parcaListeYaz();
   secimDurumYaz();
   yonDurumYaz();
   plakaRenkleri();
-  const p = durum.model?.parcalar?.[i];
+  cokluIsaretTemizle();
+  const p = durum.model?.parcalar?.[durum.seciliParca];
   if (p) {
     const [a, b] = [p.min, p.max];
-    bolgeyeOdaklan({ merkez: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], min: a, max: b }, 0x3b9eff, false, i);
+    bolgeyeOdaklan({ merkez: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], min: a, max: b }, 0x3b9eff, false, durum.seciliParca);
   } else {
     isaretTemizle();
+    // Çoklu seçim: her parçanın etrafında ince kutu
+    for (const i of durum.secim) {
+      const q = durum.model.parcalar[i];
+      const pay = Math.max(Math.hypot(q.max[0] - q.min[0], q.max[1] - q.min[1], q.max[2] - q.min[2]) * 0.006, 0.3);
+      const k = new THREE.Box3Helper(new THREE.Box3(v3(q.min).subScalar(pay), v3(q.max).addScalar(pay)), 0x3b9eff);
+      k.material.depthTest = false;
+      k.material.transparent = true;
+      k.material.opacity = 0.75;
+      k.renderOrder = 3;
+      parcaGruplari[i].add(k);
+      cokluIsaretler.push(k);
+    }
   }
   yukAnaliziniTetikle();
+}
+
+let cokluIsaretler = [];
+function cokluIsaretTemizle() {
+  kirlet();
+  for (const k of cokluIsaretler) { k.parent?.remove(k); k.geometry.dispose(); k.material.dispose(); }
+  cokluIsaretler = [];
+}
+
+// secimOdaklan: seçili parçaların (yoksa sahnenin) tamamını kadraja alır
+function secimOdaklan() {
+  if (durum.secim.size <= 1) { parcaOdaklan(durum.seciliParca); return; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, h = 0;
+  for (const i of durum.secim) {
+    const y = durum.yerlesim[i];
+    x0 = Math.min(x0, y.x - y.kutu.w / 2); x1 = Math.max(x1, y.x + y.kutu.w / 2);
+    y0 = Math.min(y0, y.y - y.kutu.d / 2); y1 = Math.max(y1, y.y + y.kutu.d / 2);
+    h = Math.max(h, y.kutu.h);
+  }
+  const boy = Math.hypot(x1 - x0, y1 - y0, h);
+  const hedef = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, h / 2);
+  const yon = kamera.position.clone().sub(kontrol.target).normalize();
+  kontrol.target.copy(hedef);
+  kamera.position.copy(hedef).addScaledVector(yon, Math.max(boy * 1.6, 20));
+  kirlet();
 }
 
 function parcaGorunurluk() {
@@ -1068,14 +1281,14 @@ function parcaGorunurluk() {
 
 // === Baskı Yönü Başla ===
 // Hedef: seçili parça; seçim yoksa görünen tüm parçalar (her biri kendi yerinde döner)
-const hedefParcalar = () => durum.seciliParca >= 0 ? [durum.seciliParca] : durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
+const hedefParcalar = () => durum.secim.size ? [...durum.secim] : durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0);
 
 function yonDurumYaz() {
   if (!durum.yerlesim) return;
-  const i = durum.seciliParca >= 0 ? durum.seciliParca : Math.max(0, durum.parcaGorunur.indexOf(true));
+  const i = durum.secim.size ? hedefParcalar()[0] : Math.max(0, durum.parcaGorunur.indexOf(true));
   const u = durum.yerlesim[i].yon;
   durum.baskiYonu = u;
-  const ayni = durum.seciliParca >= 0 || hedefParcalar().every((j) => {
+  const ayni = hedefParcalar().every((j) => {
     const w = durum.yerlesim[j].yon;
     return w[0] * u[0] + w[1] * u[1] + w[2] * u[2] > 0.9999;
   });
@@ -1084,6 +1297,8 @@ function yonDurumYaz() {
 
 // yonUygula: katman normali u'yu hedef parçalarda +Z'ye çevirir ve tablaya oturtur.
 function yonUygula(u, kameraYenile = true, hedef = hedefParcalar()) {
+  hedef = hareketli(hedef);
+  if (!hedef.length) { bilgiGoster('Parçalar kilitli plakada; önce plaka kilidini açın.'); return; }
   kaydet('Baskı yönü');
   const l = Math.hypot(...u) || 1;
   u = u.map((x) => x / l);
@@ -1107,7 +1322,8 @@ function yonSonrasi(hedef, kameraYenile) {
 function dondur90(eksenAd) {
   const eksen = eksenAd === 'x' ? new THREE.Vector3(1, 0, 0) : eksenAd === 'y' ? new THREE.Vector3(0, 1, 0) : Z;
   const r = new THREE.Quaternion().setFromAxisAngle(eksen, Math.PI / 2);
-  const hedef = hedefParcalar();
+  const hedef = hareketli(hedefParcalar());
+  if (!hedef.length) { bilgiGoster('Parçalar kilitli plakada; önce plaka kilidini açın.'); return; }
   kaydet('Döndür');
   for (const i of hedef) durum.yerlesim[i].q.premultiply(r);
   durum.yonAday = null;
@@ -1139,7 +1355,7 @@ async function yonOner() {
     durum.yonAday = en;
     yonUygula(en.yon);
     $('yonListe').firstElementChild?.classList.add('secili');
-    const kim = durum.seciliParca >= 0 ? `Parça ${durum.seciliParca + 1}` : 'tüm plaka';
+    const kim = durum.seciliParca >= 0 ? `Parça ${durum.seciliParca + 1}` : durum.secim.size ? `${durum.secim.size} parça` : 'tüm plaka';
     const neden = [];
     if (durum.yukler.some((y) => y.kirik)) neden.push(`kırılma ekseni katmanlara ${en.kirik < 0.05 ? 'paralel: katman ayrılması önlendi' : 'kısmen dik (' + fmt(en.kirik * 100, 0) + '% pay)'}`);
     else if (durum.yukler.length) neden.push(`yük ekseni katmanlara ${en.yuk < 0.05 ? 'paralel (iyi)' : 'kısmen dik'}`);
@@ -1646,7 +1862,7 @@ function gpuSec(e) {
   const eski = parcaMeshleri.map((m) => m.material);
   for (const m of parcaMeshleri) m.material = m.userData.secim || (m.userData.secim = secimMalzemesi(durum.model.parcalar[m.userData.parca].bas));
   const gizlenen = [];
-  for (const o of [plakaGrup, ...koseCizgileri, ...yukNesneleri, durum.seciliIsaret]) if (o?.visible) { o.visible = false; gizlenen.push(o); }
+  for (const o of [plakaGrup, ...koseCizgileri, ...yukNesneleri, durum.seciliIsaret, ...cokluIsaretler]) if (o?.visible) { o.visible = false; gizlenen.push(o); }
   const renkEski = renderer.getClearColor(new THREE.Color()), alfaEski = renderer.getClearAlpha();
   kamera.setViewOffset(r.width, r.height, x, y, 1, 1);
   renderer.setRenderTarget(secimHedef);
@@ -1762,12 +1978,21 @@ tuval.addEventListener('pointerup', (e) => {
   }
   if (e.button !== 0 || !parcaMeshleri.length) return;
   const isabet = modelIsin(e);
-  if (!isabet) { kutu.hidden = true; return; }
+  const ek = e.ctrlKey || e.metaKey || e.shiftKey;
+  if (!isabet) {
+    kutu.hidden = true;
+    // Boşluğa tıklama seçimi kaldırır (Ctrl/Shift basılıyken korunur)
+    if (!durum.secMod && !ek && durum.secim.size) parcaSec(-1);
+    return;
+  }
   const b = isabetBilgi(isabet);
   if (durum.secMod) { secimUygula(durum.secMod, b); return; }
 
-  // Normal mod: tıklanan parçayı seç ve değeri oku
-  if (durum.model?.parcalar?.length > 1 && durum.seciliParca !== b.parca) parcaSec(b.parca);
+  // Normal mod: tıklanan parçayı seç (Ctrl/Shift: seçime ekle/çıkar) ve değeri oku
+  if (durum.model?.parcalar?.length > 1) {
+    if (ek) { parcaSec(b.parca, 'ekle'); if (!durum.secim.has(b.parca)) { kutu.hidden = true; return; } }
+    else if (!(durum.secim.size === 1 && durum.secim.has(b.parca))) parcaSec(b.parca);
+  }
   const r = tuval.getBoundingClientRect();
   let metin = `Parça ${b.parca + 1}`;
   if (durum.kalinlik) {
@@ -1789,11 +2014,13 @@ kontrol.addEventListener('start', () => { $('ipucuKutu').hidden = true; });
 let tasima = null;
 const tasimaDuzlem = new THREE.Plane();
 $('sahne').addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.target !== tuval || durum.secMod || durum.seciliParca < 0) return;
+  if (e.button !== 0 || e.target !== tuval || durum.secMod || !durum.secim.size || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const h = modelIsin(e);
-  if (!h || durum.ucgenParca[h.faceIndex] !== durum.seciliParca) return;
+  if (!h || !durum.secim.has(durum.ucgenParca[h.faceIndex])) return;
+  const liste = hareketli([...durum.secim]);
+  if (!liste.length) return; // kilitli plakada: sürükleme kamerayı döndürür
   tasimaDuzlem.set(Z, -h.point.z);
-  tasima = { i: durum.seciliParca, son: h.point.clone(), bas: [e.clientX, e.clientY], oynadi: false };
+  tasima = { liste, ilk: liste.map((i) => [durum.yerlesim[i].x, durum.yerlesim[i].y]), son: h.point.clone(), bas: [e.clientX, e.clientY], oynadi: false };
   kontrol.enabled = false;
   tuval.setPointerCapture(e.pointerId);
 }, true);
@@ -1805,7 +2032,7 @@ tuval.addEventListener('pointermove', (e) => {
   const p = new THREE.Vector3();
   if (!isinci.ray.intersectPlane(tasimaDuzlem, p)) return;
   if (!tasima.oynadi) { kaydet('Taşı'); tasima.oynadi = true; tuval.style.cursor = 'grabbing'; $('ipucuKutu').hidden = true; }
-  parcaTasi(tasima.i, p.x - tasima.son.x, p.y - tasima.son.y);
+  for (const i of tasima.liste) parcaTasi(i, p.x - tasima.son.x, p.y - tasima.son.y);
   tasima.son.copy(p);
 });
 function tasimaBitir() {
@@ -1815,10 +2042,18 @@ function tasimaBitir() {
   kontrol.enabled = true;
   tuval.style.cursor = '';
   if (t.oynadi) {
-    // Başka bir plakanın üstüne bırakıldıysa o plakaya geçer
-    const y = durum.yerlesim[t.i], k = plakaBul(y.x, y.y);
-    if (k && k !== y.plaka) { y.plaka = k; parcaListeYaz(); }
+    // Başka bir plakanın üstüne bırakılan parça o plakaya geçer; kilitli plakaya bırakılamaz
+    const hedefler = t.liste.map((i) => plakaBul(durum.yerlesim[i].x, durum.yerlesim[i].y));
+    if (hedefler.some((k, j) => k && k !== durum.yerlesim[t.liste[j]].plaka && kilitli(k))) {
+      t.liste.forEach((i, j) => parcaTasi(i, t.ilk[j][0] - durum.yerlesim[i].x, t.ilk[j][1] - durum.yerlesim[i].y));
+      bilgiGoster('Kilitli plakaya parça bırakılamaz; parçalar geri alındı.');
+    } else {
+      let degisti = false;
+      t.liste.forEach((i, j) => { const k = hedefler[j]; if (k && k !== durum.yerlesim[i].plaka) { durum.yerlesim[i].plaka = k; degisti = true; } });
+      if (degisti) parcaListeYaz();
+    }
     tablaGuncelle();
+    plakaRenkleri();
   }
 }
 tuval.addEventListener('pointerup', tasimaBitir);
@@ -1848,7 +2083,9 @@ async function baglamMenuAc(x, y, b) {
   const pi = b?.parca ?? -1;
   const p = parcalar[pi];
   const nokta = b?.nokta;
-  const parcayaGec = () => { if (cok && p && durum.seciliParca !== pi) parcaSec(pi); };
+  // Tıklanan parça çoklu seçimin içindeyse seçim korunur (işlemler hepsine uygulanır)
+  const coklu = p && durum.secim.size > 1 && durum.secim.has(pi);
+  const parcayaGec = () => { if (cok && p && !durum.secim.has(pi)) parcaSec(pi); };
 
   // Başlık: neye tıklandı, o noktadaki değer
   let alt = '';
@@ -1858,18 +2095,28 @@ async function baglamMenuAc(x, y, b) {
       : `duvar ${fmt(v)} mm${v < durum.esik ? ' · eşiğin altında' : ''}`;
   } else if (p) alt = `${fmt(p.hacimMM3 / 1000, 1)} cm³ · ${tamSayi(p.ucgenSayisi)} üçgen`;
   else alt = cok ? `${parcalar.length} parça` : '';
-  o.push({ baslik: p ? `Parça ${p.no}` : (durum.model.ad || 'Model'), alt });
+  o.push({ baslik: coklu ? `${durum.secim.size} parça seçili` : p ? `Parça ${p.no}` : (durum.model.ad || 'Model'), alt: coklu ? `tıklanan: Parça ${p.no} · ${alt}` : alt });
 
   if (p && cok) {
-    o.push(durum.seciliParca === pi
-      ? { ad: 'Seçimi kaldır', simge: 'kupler', eylem: () => parcaSec(-1) }
-      : { ad: 'Parçayı seç', simge: 'kup', eylem: () => parcaSec(pi) });
-    o.push({ ad: 'Yalnız bunu göster', simge: 'yalniz', eylem: () => yalnizGoster(pi) });
-    o.push({ ad: 'Gizle', simge: 'goz-kapali', kisayol: 'H', eylem: () => parcaGizle(pi, true) });
+    const sl = [...durum.secim];
+    if (coklu) {
+      o.push({ ad: 'Seçimi kaldır', simge: 'kupler', kisayol: 'Esc', eylem: () => parcaSec(-1) });
+      o.push({ ad: 'Bunu seçimden çıkar', simge: 'kup', kisayol: 'Ctrl+tık', eylem: () => parcaSec(pi, 'ekle') });
+      o.push({ ad: 'Yalnız seçilenleri göster', simge: 'yalniz', eylem: () => yalnizGoster(sl) });
+      o.push({ ad: 'Seçilenleri gizle', simge: 'goz-kapali', kisayol: 'H', eylem: () => parcaGizle(sl, true) });
+    } else {
+      o.push(durum.secim.has(pi)
+        ? { ad: 'Seçimi kaldır', simge: 'kupler', kisayol: 'Esc', eylem: () => parcaSec(-1) }
+        : { ad: 'Parçayı seç', simge: 'kup', eylem: () => parcaSec(pi) });
+      if (durum.secim.size && !durum.secim.has(pi)) o.push({ ad: 'Seçime ekle', simge: 'arti', kisayol: 'Ctrl+tık', eylem: () => parcaSec(pi, 'ekle') });
+      o.push({ ad: 'Yalnız bunu göster', simge: 'yalniz', eylem: () => yalnizGoster(pi) });
+      o.push({ ad: 'Gizle', simge: 'goz-kapali', kisayol: 'H', eylem: () => parcaGizle(pi, true) });
+    }
   }
-  if (p) o.push({ ad: 'Odaklan', simge: 'hedef', kisayol: 'F', eylem: () => parcaOdaklan(pi) });
+  if (cok && durum.secim.size < durum.parcaGorunur.filter(Boolean).length) o.push({ ad: 'Tümünü seç', simge: 'kupler', kisayol: 'Ctrl+A', eylem: tumunuSec });
+  if (p) o.push({ ad: 'Odaklan', simge: 'hedef', kisayol: 'F', eylem: () => (coklu ? secimOdaklan() : parcaOdaklan(pi)) });
   if (p) o.push({ ad: 'Bu parçayı güçlendir…', kisayol: 'G', alt: 'İnce duvar + köşe kaburgası + yön, dış ölçü korunur', simge: 'sihir', eylem: () => { parcayaGec(); guclendirAc(); } });
-  if (p) o.push({ ad: 'Tabla üzerinde 90° çevir', simge: 'dondur', kisayol: 'R', eylem: () => { parcayaGec(); dondur90('z'); } });
+  if (p) o.push({ ad: coklu ? 'Seçilenleri 90° çevir' : 'Tabla üzerinde 90° çevir', simge: 'dondur', kisayol: 'R', eylem: () => { parcayaGec(); dondur90('z'); } });
   if (durum.parcaGorunur.some((g) => !g)) o.push({ ad: 'Tümünü göster', simge: 'goz', kisayol: 'Alt+H', eylem: tumunuGoster });
 
   o.push('-', { grup: 'Baskı' });
@@ -1877,11 +2124,13 @@ async function baglamMenuAc(x, y, b) {
   o.push({ ad: p && cok ? 'Bu parça için yön öner' : 'Otomatik yön öner', kisayol: 'P', simge: 'pusula', eylem: () => { parcayaGec(); yonOner(); } });
   o.push({ ad: 'Plakalara sığdır', alt: `${fmt(durum.tabla.w, 0)} × ${fmt(durum.tabla.d, 0)} mm tablaya; taşanlar yeni plakaya`, simge: 'izgara', kisayol: 'A', eylem: () => plakalaraSigdir() });
   if (p) {
+    const liste = coklu ? [...durum.secim] : [pi];
     const simdiki = durum.yerlesim[pi].plaka;
+    const ek = coklu ? ` (${liste.length} parça)` : '';
     for (let k = 1; k <= Math.min(durum.plakaSayisi, 6); k++) {
-      if (k !== simdiki) o.push({ ad: `Plaka ${k}'ye taşı`, simge: 'izgara', eylem: () => plakayaTasi(pi, k) });
+      if (k !== simdiki || coklu) o.push({ ad: `Plaka ${k}'ye taşı${ek}`, simge: kilitli(k) ? 'kilit' : 'izgara', devre: kilitli(k), eylem: () => plakayaTasi(liste, k) });
     }
-    o.push({ ad: 'Yeni plakaya taşı', simge: 'arti', eylem: () => plakayaTasi(pi, durum.plakaSayisi + 1) });
+    o.push({ ad: `Yeni plakaya taşı${ek}`, simge: 'arti', eylem: () => plakayaTasi(liste, durum.plakaSayisi + 1) });
   }
 
   o.push('-', { grup: 'Dayanım' });
@@ -2245,6 +2494,7 @@ function yerlesimAnlik() {
   return {
     yerlesim: durum.yerlesim.map((y) => ({ q: y.q.clone(), x: y.x, y: y.y, plaka: y.plaka })),
     plakaSayisi: durum.plakaSayisi,
+    kilit: [...durum.plakaKilit],
     gorunur: durum.parcaGorunur.slice(),
     tabla: { ...durum.tabla },
   };
@@ -2274,12 +2524,13 @@ function anlikUygula(a) {
   try {
     a.yerlesim.forEach((o, i) => Object.assign(durum.yerlesim[i], { q: o.q.clone(), x: o.x, y: o.y, plaka: o.plaka }));
     durum.plakaSayisi = a.plakaSayisi;
+    durum.plakaKilit = new Set(a.kilit || []);
     durum.parcaGorunur = a.gorunur.slice();
     durum.tabla = { ...a.tabla };
     tablaFormYaz();
     parcaGruplari.forEach((g, i) => { g.visible = durum.parcaGorunur[i] !== false; });
     parcalariYerlestir(durum.yerlesim.map((_, i) => i));
-    if (durum.seciliParca >= 0 && !durum.parcaGorunur[durum.seciliParca]) parcaSec(-1);
+    gizlileriSecimdenCikar();
     parcaListeYaz();
     yonDurumYaz();
     plakaRenkleri();
@@ -2547,7 +2798,7 @@ $('renkModu').addEventListener('click', (e) => {
 });
 $('koseGoster').addEventListener('change', (e) => { for (const c of koseCizgileri) c.visible = e.target.checked; });
 $('telKafes').addEventListener('change', (e) => { if (anaMalzeme) anaMalzeme.wireframe = e.target.checked; });
-$('tablaGoster').addEventListener('change', (e) => { plakaGrup.visible = e.target.checked; });
+$('tablaGoster').addEventListener('change', (e) => { plakaGrup.visible = e.target.checked; kirlet(); });
 $('kameraSifirla').addEventListener('click', kameraSifirla);
 
 // kameraGorunum: hazır bakış açıları (sahne +Z yukarı, -Y ön)
@@ -2590,27 +2841,36 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (k === 'y' || e.code === 'KeyY')) { e.preventDefault(); ileriAl(); return; }
   if ((e.ctrlKey || e.metaKey) && (k === 'e' || e.code === 'KeyE')) { e.preventDefault(); if (!$('disaAktar').disabled) $('disaAktar').click(); return; }
   if (e.key === '?' || e.key === 'F1') { e.preventDefault(); $('kisayolPencere').hidden = false; return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 'a' || e.code === 'KeyA') && durum.model) { e.preventDefault(); tumunuSec(); return; }
   if (e.ctrlKey || e.metaKey || !durum.model) return;
-  if (e.key === 'Escape' && !durum.secMod && $('baglamMenu').hidden && durum.seciliParca >= 0) { parcaSec(-1); return; }
-  if (k === 'f') parcaOdaklan(durum.seciliParca);
+  if (e.key === 'Escape' && !durum.secMod && $('baglamMenu').hidden && durum.secim.size) { parcaSec(-1); return; }
+  if (k === 'f') secimOdaklan();
   else if (k === 'h' && e.altKey) { e.preventDefault(); tumunuGoster(); }
-  else if (k === 'h' && durum.seciliParca >= 0) parcaGizle(durum.seciliParca, true);
+  else if (k === 'h' && durum.secim.size) parcaGizle([...durum.secim], true);
   else if (e.key === 'Home' || k === '0') kameraSifirla();
   else if (['1', '2', '3'].includes(k)) $('renkModu').children[+k - 1].click();
   else if (k === 'a') plakalaraSigdir();
   else if (k === 'r') dondur90('z');
-  else if (e.key.startsWith('Arrow') && durum.seciliParca >= 0) {
-    // Seçili parçayı tablada kaydır: 1 mm (Shift: 10 mm)
+  else if (e.key.startsWith('Arrow') && durum.secim.size) {
+    // Seçili parçaları tablada kaydır: 1 mm (Shift: 10 mm); kilitli plakadakiler kımıldamaz
     e.preventDefault();
+    const liste = hareketli([...durum.secim]);
+    if (!liste.length) return;
     const a = e.shiftKey ? 10 : 1;
     const d = { ArrowLeft: [-a, 0], ArrowRight: [a, 0], ArrowUp: [0, a], ArrowDown: [0, -a] }[e.key];
     kaydet('Kaydır', true);
-    parcaTasi(durum.seciliParca, d[0], d[1]);
+    for (const i of liste) parcaTasi(i, d[0], d[1]);
     tablaGuncelle();
   } else if (k === 'g') guclendirAc();
   else if (k === 'p') yonOner();
 });
 $('kisayolKapat').addEventListener('click', () => { $('kisayolPencere').hidden = true; });
+
+// tumunuSec: görünen tüm parçaları seçer (Ctrl+A)
+function tumunuSec() {
+  if (!durum.model) return;
+  secimAyarla(durum.parcaGorunur.map((g, i) => (g ? i : -1)).filter((i) => i >= 0));
+}
 // Klavye Kısayolları Bitir
 
 // === Kırılma İşaretleme Başla ===

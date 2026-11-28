@@ -43,6 +43,9 @@
     <symbol id="i-dondur" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></symbol>
     <symbol id="i-arti" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-carpi" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-kilit" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-kilit-acik" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol>
+    <symbol id="i-nokta" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
     <symbol id="i-yalniz" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
   </defs>
 </svg>
@@ -114,6 +117,9 @@
   <!-- 3D Görüntüleyici Başla -->
   <section class="sahne" id="sahne">
     <canvas id="tuval"></canvas>
+    <!-- Plaka Düğmeleri Başla -->
+    <div class="plaka-araclari" id="plakaAraclari" hidden></div>
+    <!-- Plaka Düğmeleri Bitir -->
 
     <!-- Görünüm Araç Çubuğu Başla -->
     <div class="arac-cubugu" id="aracCubugu">
@@ -483,14 +489,17 @@
         <tr><td>Dışa aktar</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
         <tr><td>Bu liste</td><td><kbd>?</kbd> · <kbd>F1</kbd></td></tr>
         <tr><th colspan="2">Parça</th></tr>
-        <tr><td>Seç / seçimi kaldır</td><td>Tıkla · <kbd>Esc</kbd></td></tr>
-        <tr><td>Taşı</td><td>Seçili parçayı sürükle · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> (<kbd>Shift</kbd>: 10 mm)</td></tr>
+        <tr><td>Seç / seçimi kaldır</td><td>Tıkla · boşluğa tıkla · <kbd>Esc</kbd></td></tr>
+        <tr><td>Seçime ekle / çıkar</td><td><kbd>Ctrl</kbd>+tık · <kbd>Shift</kbd>+tık (ağaçta da)</td></tr>
+        <tr><td>Tümünü seç</td><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
+        <tr><td>Taşı</td><td>Seçili parçaları sürükle · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> (<kbd>Shift</kbd>: 10 mm)</td></tr>
         <tr><td>Tabla üzerinde 90° çevir</td><td><kbd>R</kbd></td></tr>
         <tr><td>Gizle / tümünü göster</td><td><kbd>H</kbd> · <kbd>Alt</kbd>+<kbd>H</kbd></td></tr>
         <tr><td>Odaklan</td><td><kbd>F</kbd></td></tr>
         <tr><td>Güçlendir</td><td><kbd>G</kbd></td></tr>
         <tr><td>Yön öner</td><td><kbd>P</kbd></td></tr>
         <tr><td>Plakalara sığdır</td><td><kbd>A</kbd></td></tr>
+        <tr><td>Plaka sil / seç / diz / kilitle</td><td>Plakanın sağ üstündeki düğmeler</td></tr>
         <tr><th colspan="2">Görünüm</th></tr>
         <tr><td>Düz / kalınlık / sarkma</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td></tr>
         <tr><td>Kamerayı sıfırla</td><td><kbd>Home</kbd> · <kbd>0</kbd></td></tr>

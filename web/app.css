@@ -378,3 +378,17 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 .kisayol-tablo td:last-child { text-align: right; color: var(--metin); }
 .kisayol-tablo kbd { margin: 0 1px; }
 /* Kısayollar Bitir */
+
+/* === Plaka Düğmeleri Başla === */
+.plaka-araclari { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.plaka-arac { position: absolute; left: 0; top: 0; pointer-events: auto; will-change: transform; }
+.plaka-arac { display: flex; flex-direction: column; gap: 6px; margin-left: 12px; }
+.plaka-dugme { width: 30px; height: 30px; border-radius: 9999px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  background: rgba(35, 36, 40, .92); border: 1px solid var(--cizgi-2); color: var(--soluk); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.plaka-dugme .ik { width: 15px; height: 15px; }
+.plaka-dugme:hover { color: var(--metin); border-color: var(--soluk); }
+.plaka-dugme.tehlike:hover { color: #ff6369; border-color: #ff6369; }
+.plaka-dugme.aktif { color: #ffca16; border-color: rgba(255, 202, 22, .55); background: rgba(255, 202, 22, .1); }
+.plaka-dugme.pasif { opacity: .45; }
+.plaka-dugme.ekle { margin-top: 10px; border-style: dashed; color: var(--vurgu); border-color: rgba(59, 158, 255, .5); }
+/* Plaka Düğmeleri Bitir */
