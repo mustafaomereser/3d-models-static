@@ -328,6 +328,7 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 .zayif-oge .risk-cubuk i { display: block; height: 100%; background: var(--kotu); }
 .zayif-oge .dugme-satir { margin-top: 6px; }
 .zayif-oge .yuk-ust { flex-wrap: wrap; }
+.oneri-satir { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .oran-cubuk { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--cizgi-2); vertical-align: middle; margin-right: 6px; overflow: hidden; }
 .oran-cubuk i { display: block; height: 100%; background: var(--kotu); }
 

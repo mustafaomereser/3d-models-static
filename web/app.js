@@ -1765,6 +1765,23 @@ function esikAyarla(v) {
   yukAnaliziniTetikle();
 }
 $('esikAralik').addEventListener('input', (e) => esikAyarla(e.target.value));
+
+// esikOnerisi: bir duvarın dayanıklı sayılması için iki yandan en az 2'şer çevre (4 çizgi) sığmalı.
+// Çizgi genişliği dilimleyici ayarından (iç duvar çizgisi, yoksa nozul × 1,125); ayar yoksa 0,45 mm.
+function esikOnerisi() {
+  const o = durum.profilOzet || {};
+  const sayi = (k) => parseFloat(String(o[k] ?? '').split(/[,;]/)[0]);
+  const nozul = sayi('nozzle_diameter') || 0.4;
+  const w = sayi('inner_wall_line_width') || sayi('line_width') || nozul * 1.125;
+  return { mm: Math.round(4 * w * 10) / 10, nozul, w };
+}
+function esikOneriYaz() {
+  const r = esikOnerisi();
+  $('esikOneriMetin').textContent = `${fmt(r.nozul, 1)} mm nozul, ${fmt(r.w, 2)} mm çizgi: iki yandan 2'şer çevre ≈ ${fmt(r.mm, 1)} mm`;
+  $('esikOneri').textContent = `Öneriye çek (${fmt(r.mm, 1)} mm)`;
+}
+$('esikOneri').addEventListener('click', () => { const r = esikOnerisi(); esikAyarla(r.mm); bilgiGoster(`Asgari duvar ${fmt(r.mm, 1)} mm: bundan ince yerler kırmızı görünür.`); });
+esikOneriYaz();
 $('esikSayi').addEventListener('change', (e) => esikAyarla(e.target.value));
 
 function aciAyarla(v) {
@@ -3772,8 +3789,10 @@ async function profilGetir() {
   try {
     const j = await jsonAl(`/api/model/${durum.model.id}/profil`);
     $('kartProfil').hidden = !j.var;
-    if (!j.var) { rozetYaz('rozetBaski', 0); return; }
+    if (!j.var) { durum.profilOzet = null; esikOneriYaz(); rozetYaz('rozetBaski', 0); return; }
     const o = j.ozet || {};
+    durum.profilOzet = o;
+    esikOneriYaz();
     $('profilKaynak').textContent = `${j.kaynak === 'gcode' ? 'G-code' : '3MF projesi'}: ${o.print_settings_id || ''} · ${o.filament_settings_id || o.filament_type || ''}`;
     const sira = { kritik: 0, uyari: 1, bilgi: 2 };
     const bul = (j.bulgular || []).sort((a, b) => sira[a.seviye] - sira[b.seviye]);

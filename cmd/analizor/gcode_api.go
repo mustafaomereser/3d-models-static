@@ -58,7 +58,8 @@ func (s *sunucu) profil(w http.ResponseWriter, r *http.Request) {
 	}
 	onemli := []string{"filament_type", "nozzle_temperature", "fan_min_speed", "fan_max_speed", "additional_cooling_fan_speed",
 		"wall_loops", "sparse_infill_density", "sparse_infill_pattern", "layer_height", "outer_wall_speed", "inner_wall_speed",
-		"filament_max_volumetric_speed", "seam_position", "filament_flow_ratio", "print_settings_id", "filament_settings_id"}
+		"filament_max_volumetric_speed", "seam_position", "filament_flow_ratio", "print_settings_id", "filament_settings_id",
+		"nozzle_diameter", "inner_wall_line_width", "outer_wall_line_width", "line_width"}
 	ozet := map[string]string{}
 	for _, k := range onemli {
 		if v, ok := md.ayarlar[k]; ok {
