@@ -3045,6 +3045,7 @@ function projeSonucGoster(ad, n, plaka, degisim, kaynak, kutu, test) {
     kutu ? `${kutu} kritik bölgeye ayar kutusu (modifier) kondu: %100 dolgu, fazla duvar, yavaş.` : '',
     projeSec.hiz ? 'Hız optimize: parçanın geneli hızlı, yalnız kritik bölgeler yavaş basılır.' : '',
     test ? 'Test parçası: dilimleyici, işaretli bölgenin dışını "negatif hacim" ile keser; yalnız o kısım tabladan itibaren basılır.' : '',
+    /^(PETG|ABS|ASA)/.test(projeSec.filament) ? `<b class="kirmizi-metin">${projeSec.filament}: tablaya önce ince bir kat yapıştırıcı stick (glue stick) sür.</b> Düz PEI tablaya çıplak basılırsa fazla yapışır, sökerken tablanın kaplamasını koparır. Baskı bitince tabla tamamen soğumadan sökme.` : '',
   ].filter(Boolean).map((x) => `<li>${x}</li>`).join('');
   $('projeSecenek').hidden = true;
   $('projeIndirDugme').hidden = true;
