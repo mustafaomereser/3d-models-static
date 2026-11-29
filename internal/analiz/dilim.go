@@ -108,7 +108,10 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 		// Katman bağı için yeterince sıcak, ısı birikmesi (tıkanma) için fazla değil: hedef ±3 °C
 		aralik("nozzle_temperature", "Nozul sıcaklığı (°C)", h.nozul-3, h.nozul+3, h.nozul)
 		aralik("nozzle_temperature_initial_layer", "İlk katman nozul sıcaklığı (°C)", h.ilk-3, h.ilk+3, h.ilk)
-		if h.tabla > 0 {
+		// Kapalı kasada tabla ısısı kasayı da ısıtır (heat creep); dayanıma etkisi küçük olduğu için
+		// orada yükseltilmez, yapışma zaten kullanıcının mevcut değeriyle sağlanıyor.
+		kapali := kapaliKasa(ayarMetin(a, "printer_model") + " " + ayarMetin(a, "printer_settings_id"))
+		if h.tabla > 0 && !kapali {
 			for _, t := range [][2]string{{"hot_plate_temp", "Tabla sıcaklığı (°C)"}, {"hot_plate_temp_initial_layer", "İlk katman tabla sıcaklığı (°C)"},
 				{"textured_plate_temp", "Dokulu tabla sıcaklığı (°C)"}, {"textured_plate_temp_initial_layer", "İlk katman dokulu tabla (°C)"}} {
 				if c, ok := sayi(t[0]); ok && c < h.tabla-5 {
