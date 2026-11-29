@@ -3254,7 +3254,7 @@ function kritikBolgeler(i) {
 }
 
 // Dışa aktarma seçenekleri: tarayıcıda saklanır, bir kez seçilir
-const projeSec = Object.assign({ filament: '', kritik: true, hiz: false }, JSON.parse(localStorage.getItem('projeSec') || '{}'));
+const projeSec = Object.assign({ filament: '', kritik: true, hiz: false, destek: true }, JSON.parse(localStorage.getItem('projeSec') || '{}'));
 
 // projeIndir: seçenek penceresini açar (test = yalnız kırılan bölgeyi içeren deneme parçası)
 async function projeIndir(liste, test = false) {
@@ -3284,6 +3284,7 @@ async function projeIndir(liste, test = false) {
     ? `${bolge} işaretli bölge %100 dolgu, +2 duvar ve yavaş basılır; parçanın geri kalanı normal.`
     : 'İşaretli kırılma / yük yok. Dayanım sekmesinde "Kırıldığı yeri işaretle" ile ekleyin.';
   $('projeHiz').checked = projeSec.hiz;
+  $('projeDestek').checked = projeSec.destek;
   $('projeSecenek').hidden = false;
   $('projeIcerik').hidden = true;
   $('projeIndirDugme').hidden = false;
@@ -3292,6 +3293,7 @@ async function projeIndir(liste, test = false) {
     projeSec.filament = $('projeFilament').value;
     if (bolge) projeSec.kritik = $('projeKritik').checked;
     projeSec.hiz = $('projeHiz').checked;
+    projeSec.destek = $('projeDestek').checked;
     localStorage.setItem('projeSec', JSON.stringify(projeSec));
     projeCalistir(liste, test);
   };
@@ -3322,7 +3324,7 @@ async function projeCalistir(liste, test) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...ortakIstek(), plakalar: sirali.map((k) => plakalar.get(k)), tablaW: durum.tabla.w, tablaD: durum.tabla.d, ek,
-        filament: projeSec.filament, kritik: projeSec.kritik, hizOptimize: projeSec.hiz, test,
+        filament: projeSec.filament, kritik: projeSec.kritik, hizOptimize: projeSec.hiz, kolayDestek: projeSec.destek, test,
       }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).hata || r.statusText);
@@ -3381,7 +3383,7 @@ function nesneKur(liste) {
 
 // projeSonucGoster: hangi ayarların değiştiğini pencerede gösterir
 function projeSonucGoster(ad, n, plaka, degisim, kaynak, kutu, test) {
-  const satir = degisim.map((d) => `<tr><td>${kacis(d.ad)}</td><td class="s soluk">${kacis(d.eski)}</td><td class="s iyi-metin">${kacis(d.yeni)}</td></tr>`).join('');
+  const satir = degisim.map((d) => `<tr${d.anahtar ? '' : ' class="uyari-satir"'}><td>${d.anahtar ? '' : '⚠ '}${kacis(d.ad)}</td><td class="s soluk">${kacis(d.eski)}</td><td class="s iyi-metin">${kacis(d.yeni)}</td></tr>`).join('');
   const not = kaynak === 'yok'
     ? '<p class="dipnot kirmizi-metin">Bu model STL / G-code ile açıldı ve daha önce dilimleyici projesi (3MF) hiç açılmadı: duvar, dolgu, hız ve dikiş nesneye yazıldı; <b>sıcaklık ve fanı</b> dilimleyicide elle girin. Bir kez 3MF proje açarsanız sonraki aktarımlarda bunlar da otomatik olur.</p>'
     : kaynak === 'sablon' ? '<p class="dipnot">Yazıcı ve filament profili son açtığınız dilimleyici projesinden alındı.</p>' : '';

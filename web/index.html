@@ -573,7 +573,11 @@
       </div>
       <div class="secenek">
         <label class="anahtar-satir"><input type="checkbox" id="projeHiz"><span class="anahtar"></span>Hızı optimize et</label>
-        <div class="secenek-alt soluk">Açık: parçanın geneli hızlı (dış duvar ≤150, iç ≤200 mm/s), yalnız kritik bölgeler yavaş; baskı süresi kısalır. Kapalı: her yer yavaş ve en sağlam (dış 60, iç 120 mm/s).</div>
+        <div class="secenek-alt soluk">Açık: parçanın geneli hızlı (dış duvar ≤150, iç ≤200 mm/s, akış ≤16 mm³/s), yalnız kritik bölgeler yavaş; süre kısalır. Kapalı: duvarlar dış 80, iç 150 mm/s, akış ≤12 mm³/s.</div>
+      </div>
+      <div class="secenek">
+        <label class="anahtar-satir"><input type="checkbox" id="projeDestek" checked><span class="anahtar"></span>Kolay sökülen destek</label>
+        <div class="secenek-alt soluk">Destek ile parça arası 0,25 mm (PETG 0,3), yanlardan 0,5 mm boşluk, seyrek arayüz. Alt yüzey biraz pürüzlü olur ama destek elle kolay ayrılır.</div>
       </div>
     </div>
     <div class="pencere-govde" id="projeIcerik" hidden></div>

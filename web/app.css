@@ -425,3 +425,4 @@ body:not(.modelsiz) .bos-sahne { display: none; }
 /* Kutu seçimi */
 .kutu-secim { position: absolute; pointer-events: none; z-index: 3; border: 1px solid var(--vurgu); background: rgba(59, 158, 255, .12); border-radius: 2px; }
 .mini-tablo tr.secili td { color: var(--metin); font-weight: 600; }
+.karsilastir tr.uyari-satir td { color: var(--uyari); font-weight: 600; }

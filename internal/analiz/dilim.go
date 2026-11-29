@@ -21,7 +21,7 @@ var FilamentAnahtari = map[string]bool{
 	"hot_plate_temp": true, "hot_plate_temp_initial_layer": true,
 	"textured_plate_temp": true, "textured_plate_temp_initial_layer": true,
 	"fan_min_speed": true, "fan_max_speed": true, "close_fan_the_first_x_layers": true,
-	"additional_cooling_fan_speed": true, "filament_max_volumetric_speed": true,
+	"additional_cooling_fan_speed": true, "filament_max_volumetric_speed": true, "during_print_exhaust_fan_speed": true,
 }
 
 // malzemeHedef: dayanım için nozul (ilk katman), fan min/maks. Sıcaklık yalnız yükseltilir, fan yalnız düşürülür.
@@ -31,7 +31,7 @@ var malzemeHedefleri = []struct {
 	onek string
 	h    malzemeHedef
 }{
-	{"PLA", malzemeHedef{230, 235, 30, 40, 60}},
+	{"PLA", malzemeHedef{225, 230, 30, 40, 60}},
 	{"PETG", malzemeHedef{245, 250, 20, 40, 75}},
 	{"ABS", malzemeHedef{255, 260, 0, 15, 0}},
 	{"ASA", malzemeHedef{260, 265, 0, 15, 0}},
@@ -44,6 +44,18 @@ var malzemeHedefleri = []struct {
 type DilimSecenek struct {
 	Malzeme     string // basılan filament ("" = proje ayarındaki filament_type)
 	HizOptimize bool   // genel hız yüksek kalır, kritik bölgeler ayar kutusuyla yavaş basılır
+	KolayDestek bool   // destek ile parça arası boşluk artar, destek kolay sökülür
+}
+
+// kapaliKasa, yazıcı kapalı kasalı mı (PLA'da kasa ısınır, nozul boğazında ısı birikip tıkanır).
+func kapaliKasa(model string) bool {
+	m := strings.ToUpper(model)
+	for _, k := range []string{"K1", "K2", "X1", "P1S", "P2S", "H2D", "CR-K", "VORON", "X-MAX", "X-PLUS"} {
+		if strings.Contains(m, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[string]string, []AyarDegisim) {
@@ -102,8 +114,18 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 		break
 	}
 	enCok("additional_cooling_fan_speed", "Yan (yardımcı) fan (%)", 0, "")
+	// Kapalı kasada PLA/PETG: kasa ısınırsa filament nozul boğazında erken yumuşar ve tıkar
+	// (heat creep). Kasa havalandırması tam açılır; PLA'da kapağın da açılması önerilir.
+	if kasa := ayarMetin(a, "printer_model") + " " + ayarMetin(a, "printer_settings_id"); kapaliKasa(kasa) && (strings.HasPrefix(malzeme, "PLA") || strings.HasPrefix(malzeme, "PETG")) {
+		if _, ok := a["during_print_exhaust_fan_speed"]; ok {
+			enAz("during_print_exhaust_fan_speed", "Kasa havalandırma fanı (%)", 100, "")
+		}
+		if strings.HasPrefix(malzeme, "PLA") {
+			deg = append(deg, AyarDegisim{"", "Kapalı kasa + PLA: tıkanmayı önlemek için", "kapak kapalı", "üst kapağı aç"})
+		}
+	}
 	if sec.HizOptimize {
-		enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 20, "")
+		enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 16, "")
 	} else {
 		enCok("filament_max_volumetric_speed", "Hacimsel akış sınırı (mm³/s)", 12, "")
 	}
@@ -129,14 +151,30 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 150, "")
 		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 200, "")
 	} else {
-		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 60, "")
-		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 120, "")
+		// Çok yavaş duvar filamenti sıcak bölgede bekletir (kapalı kasada tıkanma); 80/150 yeterli
+		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 80, "")
+		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 150, "")
 	}
 	if s := ayarMetin(a, "seam_position"); s == "aligned" || s == "" {
 		koy("seam_position", "Dikiş konumu", "random")
 	}
 	if o.KatmanYuksekligi > 0 && o.KatmanYuksekligi < 0.2 {
 		enCok("layer_height", "Katman yüksekliği (mm)", o.KatmanYuksekligi, "")
+	}
+	// Kolay sökülen destek: destek–parça arası boşluk ve arayüz seyrek; PETG desteğe daha çok yapışır
+	if sec.KolayDestek {
+		z := 0.25
+		if strings.HasPrefix(malzeme, "PETG") {
+			z = 0.3
+		}
+		enAz("support_top_z_distance", "Destek üst boşluğu (mm)", z, "")
+		enAz("support_bottom_z_distance", "Destek alt boşluğu (mm)", z, "")
+		enAz("support_object_xy_distance", "Destek yan boşluğu (mm)", 0.5, "")
+		enAz("support_interface_spacing", "Destek arayüz aralığı (mm)", 0.5, "")
+		if p := ayarMetin(a, "support_interface_pattern"); p != "rectilinear" {
+			koy("support_interface_pattern", "Destek arayüz deseni", "rectilinear")
+		}
+		enCok("support_interface_top_layers", "Destek arayüz katmanı", 2, "")
 	}
 	// Parçalar dayanım için yatırıldığında çıkıntılar oluşur: destek kapalıysa ağaç destek (yalnız gereken yere)
 	if v := ayarMetin(a, "enable_support"); v != "1" && v != "true" {
@@ -247,8 +285,8 @@ func KritikBolgeAyari(a map[string]string, o BaskiAyari) map[string]string {
 		"wall_loops":            strconv.Itoa(min(duvar, 10)),
 		"sparse_infill_density": "100%",
 		"sparse_infill_pattern": "gyroid",
-		"outer_wall_speed":      "50",
-		"inner_wall_speed":      "80",
+		"outer_wall_speed":      "70",
+		"inner_wall_speed":      "100",
 		"sparse_infill_speed":   "100",
 	}
 }

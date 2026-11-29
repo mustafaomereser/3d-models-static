@@ -97,6 +97,7 @@ type projeIstek struct {
 	HizOptimize bool    `json:"hizOptimize"` // genel hızlı, kritik bölge yavaş
 	Kritik      *bool   `json:"kritik"`      // kritik bölgelere ayar kutusu (varsayılan açık)
 	Test        bool    `json:"test"`        // yalnız kritik bölgeyi içeren test parçası
+	KolayDestek *bool   `json:"kolayDestek"` // destek kolay sökülsün (varsayılan açık)
 	TablaW      float64 `json:"tablaW"`
 	TablaD      float64 `json:"tablaD"`
 	Ek          string  `json:"ek"`
@@ -144,7 +145,7 @@ func (s *sunucu) projeIndir(w http.ResponseWriter, r *http.Request) {
 	var nesneAyar map[string]string
 	if ist.Ayarla == nil || *ist.Ayarla {
 		var yeni map[string]string
-		yeni, degisim = analiz.DayanimAyarlari(duz, oneri, analiz.DilimSecenek{Malzeme: ist.Filament, HizOptimize: ist.HizOptimize})
+		yeni, degisim = analiz.DayanimAyarlari(duz, oneri, analiz.DilimSecenek{Malzeme: ist.Filament, HizOptimize: ist.HizOptimize, KolayDestek: ist.KolayDestek == nil || *ist.KolayDestek})
 		if proje != nil {
 			analiz.AyarUygula(proje, yeni)
 		} else {
