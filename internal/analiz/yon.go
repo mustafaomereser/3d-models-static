@@ -27,6 +27,7 @@ type YonAday struct {
 	Kirik       float64   `json:"kirik"` // işaretli kırılma noktalarında katman ayrılma payı
 	Kose        float64   `json:"kose"`
 	Ince        float64   `json:"ince"`
+	Plaka       float64   `json:"plaka"` // küçük ince plakalar (diş, klips) dik duruyor mu
 	Destek      float64   `json:"destek"`
 	Taban       float64   `json:"taban"`
 	Yukseklik   float64   `json:"yukseklik"`
@@ -42,9 +43,11 @@ const (
 	agKirik     = 10.0 // doğrulanmış kırılma: baskıya uygunluk dışındaki her şeyden önce gelir
 	agKose      = 1.5
 	agInce      = 0.5
+	agPlaka     = 4.0 // diş / klips gibi küçük ince plakalar tablaya paralel yatmalı
 	agDestek    = 2.0
 	agTaban     = 3.0
 	agYukseklik = 0.3
+	agMevcut    = 0.3 // eşitlikte dosyadaki duruş (model +Z yukarı) korunur, gereksiz yere ters çevrilmez
 )
 
 // YonOner, aday yönleri (eksenler, büyük düz yüzeylerin tablaya yatırılması ve
@@ -83,6 +86,27 @@ func YonOner(m *mesh.Mesh, kalinlik []float32, g YonGirdi, adet int) (enIyi []Yo
 	tepeler := make([]mesh.Vec3, 0, len(tepeVar))
 	for p := range tepeVar {
 		tepeler = append(tepeler, m.Tepeler[p])
+	}
+	// Küçük ince plakalar (diş, kanatçık, klips): kalınlığı ≤2,5 mm, alanı küçük (≤800 mm²)
+	// bölgeler. Plaka tablaya paralel yatarsa (yüz normali yukarı) hangi yönden zorlanırsa
+	// zorlansın gerilme katmanların içinde kalır; dik durursa kökünden katman ayrılmasıyla kopar.
+	// Büyük ince duvarlar (kutu çeperi) yanlarından desteklidir, bu terime girmez.
+	type plakaVeri struct {
+		n    mesh.Vec3
+		alan float64
+	}
+	var plakalar []plakaVeri
+	var plakaAlan float64
+	if kalinlik != nil {
+		for _, b := range InceBolgeler(m, kalinlik, math.Max(g.Esik, 2.5)) {
+			if b.AlanMM2 < 10 || b.AlanMM2 > 800 || len(b.Ucgenler) == 0 || b.Ucgenler[0] < bas || b.Ucgenler[0] >= son {
+				continue
+			}
+			for _, t := range b.Ucgenler {
+				plakalar = append(plakalar, plakaVeri{m.Normaller[t], m.Alanlar[t]})
+				plakaAlan += m.Alanlar[t]
+			}
+		}
 	}
 	type koseVeri struct {
 		yon mesh.Vec3
@@ -193,6 +217,13 @@ func YonOner(m *mesh.Mesh, kalinlik []float32, g YonGirdi, adet int) (enIyi []Yo
 				ince += v.ince * (1 - math.Abs(nd)) // dikey ince duvarlar katman yönünde zayıf
 			}
 		}
+		var plaka float64
+		for _, p := range plakalar {
+			plaka += p.alan * (1 - math.Abs(p.n.Dot(u)))
+		}
+		if plakaAlan > 0 {
+			a.Plaka = plaka / plakaAlan
+		}
 		var kose float64
 		for _, k := range koseler {
 			kose += k.l * (1 - math.Abs(k.yon.Dot(u))) // yatay iç köşe çizgisi = katman çizgisi
@@ -227,7 +258,7 @@ func YonOner(m *mesh.Mesh, kalinlik []float32, g YonGirdi, adet int) (enIyi []Yo
 			a.Taban = 2.5
 		}
 		a.Yukseklik = a.YukseklikMM / math.Max(diag, 1e-9)
-		a.Skor = agKirik*a.Kirik + agYuk*a.Yuk + agKose*a.Kose + agInce*a.Ince + agDestek*a.Destek + agTaban*a.Taban + agYukseklik*a.Yukseklik
+		a.Skor = agMevcut*(1-u[2])/2 + agKirik*a.Kirik + agYuk*a.Yuk + agKose*a.Kose + agInce*a.Ince + agPlaka*a.Plaka + agDestek*a.Destek + agTaban*a.Taban + agYukseklik*a.Yukseklik
 	}
 
 	var wg sync.WaitGroup

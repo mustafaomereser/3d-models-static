@@ -53,7 +53,8 @@ type ZayifNokta struct {
 // ZayifNoktalar, verilen parçalardaki (nil: hepsi) zayıf çıkıntıları riske göre sıralı döndürür.
 // baski: parça indeksi → baskı yönü (katman normali).
 func ZayifNoktalar(m *mesh.Mesh, b *mesh.BVH, parcalar []int, baski func(int) mesh.Vec3, mz Malzeme, maks int) []ZayifNokta {
-	kenarlar := KeskinIcKoseler(m, 120, b)
+	// 150°'ye kadar: kökü yuvarlatılmış / kaburgalı (45° eğimli) çıkıntılar da bulunsun
+	kenarlar := KeskinIcKoseler(m, 150, b)
 	bolgeler := KoseBolgeleri(m, kenarlar)
 	istenen := map[int]bool{}
 	for _, p := range parcalar {
@@ -194,7 +195,14 @@ func cikintiOlc(m *mesh.Mesh, b *mesh.BVH, kb KoseBolge, en int32, parca int, ba
 // varsayımıyla uzunluğu, kesiti ve kopma kuvvetini ölçer.
 func cikintiYorum(m *mesh.Mesh, b *mesh.BVH, kb KoseBolge, k mesh.Kenar, p, nIn, nTab mesh.Vec3, t float64, parca int, baski mesh.Vec3, mz Malzeme) *ZayifNokta {
 	var t0, t1, L_ float64
-	eksen := nTab.Norm()
+	// Eksen ince duvarın düzleminde olmalı: kök kaburgalıysa (eğimli yüz) normalin duvara dik
+	// bileşeni atılır, kalan yön çıkıntının uzandığı yöndür
+	eksen := nTab.Sub(nIn.Scale(nTab.Dot(nIn)))
+	if eksen.Len() < 0.3 {
+		zayifIz("eksen-yok", p, t0, t1, L_)
+		return nil
+	}
+	eksen = eksen.Norm()
 	// Kök: ince duvarın orta düzlemi; uç: eksen boyunca duvarın bittiği yer
 	kok := p.Sub(nIn.Scale(t / 2))
 	L := isinMesafe(b, kok.Add(eksen.Scale(0.3)), eksen, 120)

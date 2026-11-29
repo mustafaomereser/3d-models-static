@@ -464,13 +464,15 @@ function yonAdi(u) {
 }
 
 // Sunucu isteklerinde ortak gövde
-function ortakIstek() {
+// yonIcin: yön hesabında otomatik bulunan (tahmini) zayıf noktalar kullanılmaz; yönü yalnız
+// kullanıcının işaretlediği kırılma ve yükler belirler (tahmin yanlışsa yönü bozmasın)
+function ortakIstek(yonIcin = false) {
   return {
     esik: durum.esik,
     koseAci: durum.aci,
     parca: durum.seciliParca,
     // Her yük, bulunduğu parçanın kendi baskı yönüyle değerlendirilir
-    yukler: durum.yukler.map((y) => ({
+    yukler: durum.yukler.filter((y) => !(yonIcin && y.oto)).map((y) => ({
       ad: y.ad, uc: y.uc, kok: y.kok, yon: yukYonu(y), kuvvet: y.kuvvet, kirik: !!y.kirik,
       baskiYonu: durum.yerlesim?.[y.parca ?? parcaBul(y.uc || y.kok)]?.yon,
     })),
@@ -1639,7 +1641,7 @@ async function yonOner() {
   const bitir = isBaslat('Baskı yönü adayları puanlanıyor…');
   try {
     const onceki = durum.baskiYonu.slice();
-    const j = await jsonAl(`/api/model/${durum.model.id}/yon-oneri`, ortakIstek());
+    const j = await jsonAl(`/api/model/${durum.model.id}/yon-oneri`, ortakIstek(true));
     durum.yonOnerileri = j.enIyi || [];
     yonListeYaz();
     const en = durum.yonOnerileri[0];
@@ -2503,6 +2505,7 @@ async function baglamMenuAc(x, y, b) {
     if (rol !== 'ayar') o.push({ ad: 'Ayar kutusu yap', alt: 'İçinde kalan bölge %100 dolgu + 6 duvar', simge: 'kalkan', eylem: () => rolAyarla(liste, 'ayar') });
     if (rol === 'ayar') for (const [k, v] of Object.entries(AYAR_HAZIR)) o.push({ ad: `Ayar: ${v.ad}`, simge: 'kalkan', eylem: () => rolAyarla(liste, 'ayar', k) });
     o.push({ ad: 'Boyut / ölçek…', simge: 'izgara', eylem: () => boyutAc(liste) });
+    if (liste.some((i) => !yonDosyadaki(i))) o.push({ ad: 'Dosyadaki yöne döndür', alt: 'Açtığın dosyadaki duruşu geri getirir', simge: 'dondur', eylem: () => yonUygula([0, 0, 1], false, liste) });
     o.push({ ad: 'Yükselt 1 mm', alt: 'Shift+PgUp: 10 mm', kisayol: 'PgUp', simge: 'dondur', eylem: () => zKaydir(liste, 1) });
     o.push({ ad: 'Alçalt 1 mm', kisayol: 'PgDn', simge: 'dondur', eylem: () => zKaydir(liste, -1) });
     if (liste.some((i) => durum.yerlesim[i].z)) o.push({ ad: 'Tablaya indir', simge: 'tabla', eylem: () => tablayaIndir(liste) });
@@ -3035,6 +3038,12 @@ function guclendirAc() {
     'Kalınlaştırma ve kaburga isteğe bağlıdır ve yalnız kapalı (watertight) parçalara uygulanır; diğer parçalara dokunulmaz.' +
     (n > 1 || p >= 0 ? '' : ' Tek bir parça için önce onu seçin.');
   $('otoHedef').value = durum.esik;
+  // Dilimleyici projesinden (3MF) gelen parçalar zaten kullanıcının seçtiği yönde durur: varsayılan korunur
+  const projeden = !!durum.projeTabla;
+  $('otoYon').checked = !projeden;
+  $('otoYonNot').textContent = projeden
+    ? 'Dosya bir dilimleyici projesi: parçalar zaten senin seçtiğin yönde, varsayılan olarak korunur. İşaretlersen her parça yeniden yönlendirilir.'
+    : 'Modelin şekli değişmez; yalnız tablada nasıl duracağı. İşaretlenen kırılma ve yükler dahil edilir.';
   $('otoSecenek').hidden = false;
   $('otoSonuc').hidden = true;
   $('otoSonuc').innerHTML = '';
@@ -3054,8 +3063,11 @@ $('otoAktar').addEventListener('click', () => {
 
 $('otoUygula').addEventListener('click', async () => {
   if (!durum.model) return;
+  // Zayıf noktalar yön seçiminden ÖNCE işaretlenir: yön, tırnakları katmanlara paralel getirecek
+  // şekilde seçilsin (önceden sonra işaretleniyordu; yön en düz duruşu seçip dişleri dik bırakıyordu)
+  const onNot = $('otoZayifIsaret').checked ? await zayifIsaretleAdim([...durum.secim]) : [];
   const govde = {
-    ...ortakIstek(),
+    ...ortakIstek(true),
     parcalar: [...durum.secim],
     kalinlastir: $('otoKalinlastir').checked,
     koru: $('otoKoru').checked,
@@ -3099,7 +3111,7 @@ $('otoUygula').addEventListener('click', async () => {
     yonListeYaz();
     sonuc.innerHTML = otoSonucYaz(j);
     // Zayıf noktalar: dirsek (şekil) ve baskıda güçlendirme (işaret)
-    const ekNot = await otoZayifAdim(govde.parcalar);
+    const ekNot = [...onNot, ...(await otoZayifAdim(govde.parcalar))];
     if (ekNot.length) sonuc.insertAdjacentHTML('beforeend', `<ul class="gecmis">${ekNot.map((a) => `<li>${kacis(a)}</li>`).join('')}</ul>`);
     $('otoUygula').hidden = true;
     $('otoAktar').hidden = false;
@@ -3110,41 +3122,41 @@ $('otoUygula').addEventListener('click', async () => {
   }
 });
 
-// otoZayifAdim: "en sağlam hale getir"in zayıf nokta adımları; açıklama satırları döner
+// zayifHedef: güçlendirilecek parçalar (seçim; yoksa görünen normal parçalar)
+function zayifHedef(parcalar) {
+  return parcalar?.length ? parcalar : durum.parcaGorunur.map((g, i) => (g && !durum.yerlesim[i].rol ? i : -1)).filter((i) => i >= 0);
+}
+
+// zayifIsaretleAdim: zayıf noktaları bulup kırılma yeri olarak işaretler (şekle dokunmaz). Kolay kopan
+// çıkıntının kuvveti büyük tutulur: yön önerisi en çok onu korur.
+async function zayifIsaretleAdim(parcalar) {
+  try {
+    const noktalar = (await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar: zayifHedef(parcalar), yonler: zayifYonler(), maks: 15 })).noktalar || [];
+    let n = 0;
+    for (const z of noktalar.filter((x) => x.kuvvetN < 150)) {
+      if (durum.yukler.some((y) => y.kirik && y.kok && Math.hypot(y.kok[0] - z.kok[0], y.kok[1] - z.kok[1], y.kok[2] - z.kok[2]) < 4)) continue;
+      durum.yukler.push({ ad: `Zayıf nokta (oto) ${++n}`, kirik: true, oto: true, kok: z.kok, uc: z.uc, yonTip: 'bastir', kuvvet: Math.round(Math.min(100, Math.max(10, 1500 / z.kuvvetN))), yuzeyN: z.yanal, parca: z.parca });
+    }
+    if (n) { yukleriCiz(); yukListeYaz(); oturumKaydetZamanla(); }
+    return [n ? `${n} zayıf nokta işaretlendi: 3MF'te bu bölgeler %100 dolgu, +2 duvar, yavaş basılır. (Tahmin oldukları için yönü değiştirmezler; yönü yalnız senin işaretlediğin kırılmalar belirler.)` : 'İşaretlenecek yeni zayıf nokta yok.'];
+  } catch (err) {
+    return [`Zayıf noktalar: ${err.message}`];
+  }
+}
+
+// otoZayifAdim: zayıf noktaların köküne dirsek (isteğe bağlı, şekli değiştirir)
 async function otoZayifAdim(parcalar) {
   const notlar = [];
-  const dirsek = $('otoDirsek').checked, isaret = $('otoZayifIsaret').checked;
-  if (!dirsek && !isaret) return notlar;
-  const hedef = parcalar?.length ? parcalar : durum.parcaGorunur.map((g, i) => (g && !durum.yerlesim[i].rol ? i : -1)).filter((i) => i >= 0);
-  let noktalar = null;
-  if (dirsek) {
-    try {
-      const j = await jsonAl(`/api/model/${durum.model.id}/duzenle`, { islem: 'zayif-dirsek', parcalar: hedef, yonler: zayifYonler(), malzeme: durum.malzeme, maksN: 150 });
-      geriEkle({ tur: 'model', ad: 'Zayıf noktalara dirsek', model: durum.model, aciklama: j.aciklama });
-      durum.duzenlemeler.push(j.aciklama);
-      durum.yerlesimDevral = durum.yerlesim;
-      await modelYukle(j);
-      noktalar = j.noktalar || [];
-      notlar.push(j.aciklama);
-    } catch (err) {
-      notlar.push(`Dirsek: ${err.message}`);
-    }
-  }
-  if (isaret) {
-    try {
-      // Tüm zayıf noktalar (dirsek eklenemeyen açık parçadakiler de) baskıda güçlendirilir
-      noktalar = (await jsonAl(`/api/model/${durum.model.id}/zayif`, { ...ortakIstek(), parcalar: hedef, yonler: zayifYonler(), maks: 15 })).noktalar || [];
-      let n = 0;
-      for (const z of noktalar.filter((x) => x.kuvvetN < 150)) {
-        // Aynı yerde zaten kırılma işareti varsa tekrar eklenmez
-        if (durum.yukler.some((y) => y.kirik && y.kok && Math.hypot(y.kok[0] - z.kok[0], y.kok[1] - z.kok[1], y.kok[2] - z.kok[2]) < 4)) continue;
-        durum.yukler.push({ ad: `Zayıf nokta (oto) ${++n}`, kirik: true, kok: z.kok, uc: z.uc, yonTip: 'bastir', kuvvet: 30, yuzeyN: z.yanal, parca: z.parca });
-      }
-      if (n) { yukleriCiz(); yukListeYaz(); oturumKaydetZamanla(); }
-      notlar.push(n ? `${n} zayıf nokta kırılma yeri olarak işaretlendi: 3MF'te bu bölgeler %100 dolgu, +2 duvar, yavaş basılır.` : 'Baskıda güçlendirilecek yeni zayıf nokta yok.');
-    } catch (err) {
-      notlar.push(`Zayıf noktalar: ${err.message}`);
-    }
+  if (!$('otoDirsek').checked) return notlar;
+  try {
+    const j = await jsonAl(`/api/model/${durum.model.id}/duzenle`, { islem: 'zayif-dirsek', parcalar: zayifHedef(parcalar), yonler: zayifYonler(), malzeme: durum.malzeme, maksN: 150 });
+    geriEkle({ tur: 'model', ad: 'Zayıf noktalara dirsek', model: durum.model, aciklama: j.aciklama });
+    durum.duzenlemeler.push(j.aciklama);
+    durum.yerlesimDevral = durum.yerlesim;
+    await modelYukle(j);
+    notlar.push(j.aciklama);
+  } catch (err) {
+    notlar.push(`Dirsek: ${err.message}`);
   }
   return notlar;
 }
@@ -3335,6 +3347,7 @@ async function projeCalistir(liste, test) {
     const url = URL.createObjectURL(await r.blob());
     dosyaKaydet(url, ad);
     setTimeout(() => URL.revokeObjectURL(url), 20000);
+    durum.yonUyari = anaListeYonFarki(liste);
     projeSonucGoster(ad, Number(r.headers.get('X-Parca-Sayisi')) || liste.length, Number(r.headers.get('X-Plaka-Sayisi')) || sirali.length, degisim, r.headers.get('X-Ayar-Kaynak'), Number(r.headers.get('X-Kritik-Kutu')) || 0, test);
   } catch (err) {
     hataGoster(`3MF: ${err.message}`);
@@ -3342,6 +3355,17 @@ async function projeCalistir(liste, test) {
   } finally {
     bitir();
   }
+}
+
+function anaListeYonFarki(liste) {
+  return liste.filter((i) => !durum.yerlesim[i].rol && !yonDosyadaki(i)).length;
+}
+
+// yonDosyadaki: parça açılan dosyadaki yönünde mi (yalnız Z etrafında çevrilmiş olabilir)
+function yonDosyadaki(i) {
+  const q = durum.yerlesim[i]?.q;
+  if (!q) return true;
+  return Z.clone().applyQuaternion(q).z > 0.9999;
 }
 
 // nesneKur: dışa aktarılacak dilimleyici nesneleri. Aynı nesnede (3MF nesnesi ya da kullanıcı
@@ -3388,6 +3412,7 @@ function projeSonucGoster(ad, n, plaka, degisim, kaynak, kutu, test) {
     ? '<p class="dipnot kirmizi-metin">Bu model STL / G-code ile açıldı ve daha önce dilimleyici projesi (3MF) hiç açılmadı: duvar, dolgu, hız ve dikiş nesneye yazıldı; <b>sıcaklık ve fanı</b> dilimleyicide elle girin. Bir kez 3MF proje açarsanız sonraki aktarımlarda bunlar da otomatik olur.</p>'
     : kaynak === 'sablon' ? '<p class="dipnot">Yazıcı ve filament profili son açtığınız dilimleyici projesinden alındı.</p>' : '';
   const ekNot = [
+    durum.yonUyari ? `<b class="kirmizi-metin">${durum.yonUyari} parçanın yönü açtığın dosyadakinden farklı</b> (En sağlam hale getir / yön önerisi çevirdi). İstemiyorsan parçaya sağ tık → "Dosyadaki yöne döndür", sonra yeniden aktar.` : '',
     kutu ? `${kutu} kritik bölgeye ayar kutusu (modifier) kondu: %100 dolgu, fazla duvar, yavaş.` : '',
     projeSec.hiz ? 'Hız optimize: parçanın geneli hızlı, yalnız kritik bölgeler yavaş basılır.' : '',
     test ? 'Test parçası: dilimleyici, işaretli bölgenin dışını "negatif hacim" ile keser; yalnız o kısım tabladan itibaren basılır.' : '',
