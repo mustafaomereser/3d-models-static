@@ -84,6 +84,13 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 			koy(k, ad, bicim(v)+birim)
 		}
 	}
+	// aralik: değer [alt, ust] dışındaysa hedef yazılır. Hem fazlası hem azı zararlı olan
+	// ayarlar için (ör. çok yavaş duvar + yüksek sıcaklık kapalı kasada nozulu tıkar).
+	aralik := func(k, ad string, alt, ust, hedef float64) {
+		if c, ok := sayi(k); !ok || c < alt || c > ust {
+			koy(k, ad, bicim(hedef))
+		}
+	}
 
 	// Malzeme: sıcaklık ve soğutma (katmanlar arası bağın asıl belirleyicisi)
 	malzeme := strings.ToUpper(ayarMetin(a, "filament_type"))
@@ -98,8 +105,9 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 			continue
 		}
 		h := m.h
-		enAz("nozzle_temperature", "Nozul sıcaklığı (°C)", h.nozul, "")
-		enAz("nozzle_temperature_initial_layer", "İlk katman nozul sıcaklığı (°C)", h.ilk, "")
+		// Katman bağı için yeterince sıcak, ısı birikmesi (tıkanma) için fazla değil: hedef ±3 °C
+		aralik("nozzle_temperature", "Nozul sıcaklığı (°C)", h.nozul-3, h.nozul+3, h.nozul)
+		aralik("nozzle_temperature_initial_layer", "İlk katman nozul sıcaklığı (°C)", h.ilk-3, h.ilk+3, h.ilk)
 		if h.tabla > 0 {
 			for _, t := range [][2]string{{"hot_plate_temp", "Tabla sıcaklığı (°C)"}, {"hot_plate_temp_initial_layer", "İlk katman tabla sıcaklığı (°C)"},
 				{"textured_plate_temp", "Dokulu tabla sıcaklığı (°C)"}, {"textured_plate_temp_initial_layer", "İlk katman dokulu tabla (°C)"}} {
@@ -148,12 +156,13 @@ func DayanimAyarlari(a map[string]string, o BaskiAyari, sec DilimSecenek) (map[s
 	}
 	if sec.HizOptimize {
 		// Genel parça hızlı; yavaşlık yalnız kritik bölgelerin ayar kutularında (KritikBolgeAyari)
-		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 150, "")
-		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 200, "")
+		aralik("outer_wall_speed", "Dış duvar hızı (mm/s)", 100, 150, 120)
+		aralik("inner_wall_speed", "İç duvar hızı (mm/s)", 150, 200, 180)
 	} else {
-		// Çok yavaş duvar filamenti sıcak bölgede bekletir (kapalı kasada tıkanma); 80/150 yeterli
-		enCok("outer_wall_speed", "Dış duvar hızı (mm/s)", 80, "")
-		enCok("inner_wall_speed", "İç duvar hızı (mm/s)", 150, "")
+		// Çok yavaş duvar filamenti sıcak bölgede bekletir (kapalı kasada tıkanma); çok hızlısı
+		// katman bağını zayıflatır: dış 70–100, iç 120–180 mm/s
+		aralik("outer_wall_speed", "Dış duvar hızı (mm/s)", 70, 100, 80)
+		aralik("inner_wall_speed", "İç duvar hızı (mm/s)", 120, 180, 150)
 	}
 	if s := ayarMetin(a, "seam_position"); s == "aligned" || s == "" {
 		koy("seam_position", "Dikiş konumu", "random")
